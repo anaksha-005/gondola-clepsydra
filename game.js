@@ -168,7 +168,9 @@
     risingWater: {
       active: false,
       level: 0, // 0.0 (bottom) to 1.0 (submerges lower mechanical area)
-      riseRate: 0.018,
+      targetLevel: 0,
+      stepTimer: 0,
+      stepInterval: 10, // every 10 seconds
       maxHeight: 190,
       wavePhase: 0,
     },
@@ -362,6 +364,8 @@
 
     app.risingWater.active = cfg.number === 2;
     app.risingWater.level = 0;
+    app.risingWater.targetLevel = 0;
+    app.risingWater.stepTimer = 0;
     app.risingWater.wavePhase = 0;
 
     setState(GAME_STATES.PLAYING);
@@ -404,14 +408,36 @@
     const rw = app.risingWater;
     if (!rw.active || app.state !== GAME_STATES.PLAYING) return;
 
-    rw.level = Math.min(1, rw.level + rw.riseRate * dt);
+    rw.stepTimer += dt;
+    if (rw.stepTimer >= rw.stepInterval) {
+      rw.stepTimer -= rw.stepInterval;
+      rw.targetLevel = Math.min(1, rw.targetLevel + 0.25);
+    }
+
+    rw.level += (rw.targetLevel - rw.level) * Math.min(1, dt * 3.5);
     rw.wavePhase += dt * 2.2;
+  }
+
+  function isLowerControlSubmerged(index) {
+    const rw = app.risingWater;
+    if (!rw.active || rw.level <= 0) return false;
+    const vessel = app.siphon.vessels[index];
+    if (!vessel) return false;
+    const surfaceY = LOGICAL_HEIGHT - rw.level * rw.maxHeight;
+    return surfaceY <= vessel.y + vessel.height + 28;
   }
 
   function toggleGate(index) {
     const gate = app.gates[index];
     const vessel = app.siphon.vessels[index];
     if (!gate || !vessel) return;
+
+    if (isLowerControlSubmerged(index)) {
+      gate.feedbackType = 'error';
+      gate.feedbackTimer = 1.2;
+      gate.feedbackText = 'SUBMERGED!';
+      return;
+    }
 
     if (gate.isOpen) {
       gate.isOpen = false;
@@ -1449,15 +1475,20 @@
       const btnX = gx - btnW * 0.5;
       const btnY = vessel.y + vessel.height + 22;
 
+      const isSubmerged = isLowerControlSubmerged(index);
       const isError = gate.feedbackType === 'error';
       const shakeX = isError ? Math.sin(app.time * 45) * 3 : 0;
 
-      ctx.fillStyle = gate.isOpen
+      ctx.fillStyle = isSubmerged
+        ? 'rgba(15, 28, 42, 0.55)'
+        : gate.isOpen
         ? 'rgba(94, 234, 212, 0.22)'
         : isError
         ? 'rgba(239, 68, 68, 0.28)'
         : THEME.panelBg;
-      ctx.strokeStyle = gate.isOpen
+      ctx.strokeStyle = isSubmerged
+        ? 'rgba(166, 186, 201, 0.25)'
+        : gate.isOpen
         ? '#5eead4'
         : isError
         ? '#f87171'
@@ -1470,10 +1501,20 @@
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = gate.isOpen ? '#5eead4' : isError ? '#fca5a5' : THEME.textPrimary;
+      ctx.fillStyle = isSubmerged
+        ? THEME.textMuted
+        : gate.isOpen
+        ? '#5eead4'
+        : isError
+        ? '#fca5a5'
+        : THEME.textPrimary;
       ctx.font = '600 9px "Segoe UI", Roboto, sans-serif';
       ctx.textAlign = 'center';
-      const label = gate.isOpen ? `GATE ${gate.id}: OPEN` : `GATE ${gate.id} [${gate.id}]`;
+      const label = isSubmerged
+        ? 'SUBMERGED'
+        : gate.isOpen
+        ? `GATE ${gate.id}: OPEN`
+        : `GATE ${gate.id} [${gate.id}]`;
       ctx.fillText(label, gx + shakeX, btnY + 13);
 
       // Floating timing feedback
