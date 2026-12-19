@@ -26,7 +26,7 @@
       number: 2,
       name: 'Level 2: Twin Currents',
       objective: 'Match V1 (75%) & V2 (45%) (±3.5%) before levers submerge.',
-      dripRate: 1.55,
+      dripRate: 2.0,
       targets: [0.75, 0.45],
       startingLevels: [0.15, 0.1],
       tolerance: 0.035,
@@ -167,6 +167,7 @@
       elapsedTime: 0,
       mistakes: 0,
       maxMistakes: 3,
+      failureReason: '',
     },
     risingWater: {
       active: false,
@@ -181,12 +182,14 @@
       active: false,
       strength: 0,
       direction: 1,
+      elapsed: 0,
       swayOffset: 0,
       gondolaSway: 0,
     },
     score: {
       total: 0,
       levelScore: 0,
+      levelStartTotal: 0,
       lastBonusText: '',
       lastBonusTimer: 0,
       lastBonusColor: '#5eead4',
@@ -325,7 +328,10 @@
         startLevel(1);
       } else if (app.state === GAME_STATES.GAME_OVER) {
         event.preventDefault();
-        startLevel(app.level.number);
+        retryLevel();
+      } else if (app.state === GAME_STATES.VICTORY) {
+        event.preventDefault();
+        proceedFromVictory();
       } else if (app.state === GAME_STATES.PAUSED) {
         event.preventDefault();
         setState(GAME_STATES.PLAYING);
@@ -341,7 +347,11 @@
         setState(GAME_STATES.PLAYING);
       }
     } else if (event.code === 'KeyR' && app.state !== GAME_STATES.TITLE) {
-      setState(GAME_STATES.TITLE);
+      if (app.state === GAME_STATES.INSTRUCTIONS) {
+        setState(GAME_STATES.TITLE);
+      } else {
+        startLevel(1);
+      }
     } else if (app.state === GAME_STATES.PLAYING) {
       if (event.code === 'Digit1' || event.code === 'Numpad1') {
         toggleGate(0);
@@ -395,21 +405,62 @@
         ly >= nextBtn.y &&
         ly <= nextBtn.y + nextBtn.h
       ) {
-        const nextLevel = LEVEL_CONFIGS[app.level.number + 1] ? app.level.number + 1 : 1;
-        startLevel(nextLevel);
+        proceedFromVictory();
       } else if (
         lx >= replayBtn.x &&
         lx <= replayBtn.x + replayBtn.w &&
         ly >= replayBtn.y &&
         ly <= replayBtn.y + replayBtn.h
       ) {
-        startLevel(app.level.number);
+        retryLevel();
+      } else {
+        const restartBtn = { x: LOGICAL_WIDTH * 0.5 - 155, y: 486, w: 145, h: 38 };
+        const menuBtn = { x: LOGICAL_WIDTH * 0.5 + 10, y: 486, w: 145, h: 38 };
+        if (
+          lx >= restartBtn.x &&
+          lx <= restartBtn.x + restartBtn.w &&
+          ly >= restartBtn.y &&
+          ly <= restartBtn.y + restartBtn.h
+        ) {
+          startLevel(1);
+        } else if (
+          lx >= menuBtn.x &&
+          lx <= menuBtn.x + menuBtn.w &&
+          ly >= menuBtn.y &&
+          ly <= menuBtn.y + menuBtn.h
+        ) {
+          showMainMenu();
+        }
       }
       return;
     }
 
     if (app.state === GAME_STATES.GAME_OVER) {
-      startLevel(app.level.number);
+      const retryBtn = { x: LOGICAL_WIDTH * 0.5 - 155, y: 390, w: 145, h: 40 };
+      const restartBtn = { x: LOGICAL_WIDTH * 0.5 + 10, y: 390, w: 145, h: 40 };
+      const menuBtn = { x: LOGICAL_WIDTH * 0.5 - 80, y: 446, w: 160, h: 34 };
+      if (
+        lx >= retryBtn.x &&
+        lx <= retryBtn.x + retryBtn.w &&
+        ly >= retryBtn.y &&
+        ly <= retryBtn.y + retryBtn.h
+      ) {
+        retryLevel();
+      } else if (
+        lx >= restartBtn.x &&
+        lx <= restartBtn.x + restartBtn.w &&
+        ly >= restartBtn.y &&
+        ly <= restartBtn.y + restartBtn.h
+      ) {
+        startLevel(1);
+      } else if (
+        lx >= menuBtn.x &&
+        lx <= menuBtn.x + menuBtn.w &&
+        ly >= menuBtn.y &&
+        ly <= menuBtn.y + menuBtn.h
+      ) {
+        showMainMenu();
+      }
       return;
     }
 
@@ -449,7 +500,10 @@
     app.state = nextState;
   }
 
-  function startLevel(levelNum) {
+  function startLevel(
+    levelNum,
+    { preserveScore = false, retry = false, state = GAME_STATES.PLAYING } = {}
+  ) {
     const cfg = LEVEL_CONFIGS[levelNum] || LEVEL_CONFIGS[1];
     app.level.number = cfg.number;
     app.level.name = cfg.name;
@@ -457,6 +511,7 @@
     app.level.maxMistakes = cfg.maxMistakes;
     app.level.elapsedTime = 0;
     app.level.mistakes = 0;
+    app.level.failureReason = '';
 
     setDripRate(cfg.dripRate);
     setVesselTargets(cfg.targets);
@@ -470,8 +525,11 @@
     });
     app.siphon.drops = [];
     app.siphon.dripAccumulator = 0;
+    app.siphon.flowPhase = 0;
     app.siphon.activeOutlet = 0;
     app.siphon.laneActive = [true, true];
+    app.splashes = [];
+    app.audio.tickAccum = 0;
 
     for (const gate of app.gates) {
       gate.isOpen = false;
@@ -481,6 +539,13 @@
       gate.feedbackText = '';
     }
     app.clepsydra.gateOpen = false;
+    app.clepsydra.active = state === GAME_STATES.PLAYING || state === GAME_STATES.TITLE;
+    app.clepsydra.sheaveAngle = 0;
+    app.clepsydra.gearAngle = 0;
+    app.clepsydra.pulleyAngle = 0;
+    app.clepsydra.angularVelocity = 0;
+    app.clepsydra.waterLevel = 0.62;
+    app.clepsydra.waterPulse = 0;
 
     app.risingWater.active = cfg.number === 2;
     app.risingWater.level = 0;
@@ -490,17 +555,36 @@
 
     app.wind.active = cfg.number === 2;
     app.wind.strength = 0;
+    app.wind.direction = 1;
+    app.wind.elapsed = 0;
     app.wind.swayOffset = 0;
     app.wind.gondolaSway = 0;
 
-    if (cfg.number === 1) {
+    if (retry) {
+      app.score.total = app.score.levelStartTotal;
+    } else if (!preserveScore) {
       app.score.total = 0;
     }
+    app.score.levelStartTotal = app.score.total;
     app.score.levelScore = 0;
     app.score.lastBonusText = '';
     app.score.lastBonusTimer = 0;
+    app.score.lastBonusColor = '#5eead4';
 
-    setState(GAME_STATES.PLAYING);
+    setState(state);
+  }
+
+  function retryLevel() {
+    startLevel(app.level.number, { retry: true, preserveScore: true });
+  }
+
+  function proceedFromVictory() {
+    const nextLevel = LEVEL_CONFIGS[app.level.number + 1] ? app.level.number + 1 : 1;
+    startLevel(nextLevel, { preserveScore: nextLevel !== 1 });
+  }
+
+  function showMainMenu() {
+    startLevel(1, { state: GAME_STATES.TITLE });
   }
 
   /* -------------------------------------------------------------------------- */
@@ -546,11 +630,12 @@
       return;
     }
 
-    const wave = Math.sin(app.time * 0.45);
+    w.elapsed += dt;
+    const wave = Math.sin(w.elapsed * 0.45);
     w.direction = wave >= 0 ? 1 : -1;
     w.strength = Math.abs(wave) * 0.8 + 0.2;
-    w.swayOffset = Math.sin(app.time * 2.1) * (10 * w.strength);
-    w.gondolaSway = Math.sin(app.time * 2.4) * (0.085 * w.strength) * w.direction;
+    w.swayOffset = Math.sin(w.elapsed * 2.1) * (10 * w.strength);
+    w.gondolaSway = Math.sin(w.elapsed * 2.4) * (0.085 * w.strength) * w.direction;
   }
 
   function updateRisingWater(dt) {
@@ -632,6 +717,8 @@
   }
 
   function updateGates(dt) {
+    if (app.state !== GAME_STATES.PLAYING) return;
+
     let allOpen = true;
     for (const gate of app.gates) {
       const target = gate.isOpen ? 1 : 0;
@@ -665,6 +752,17 @@
         playVictorySound();
         setState(GAME_STATES.VICTORY);
       } else if (app.level.mistakes >= app.level.maxMistakes) {
+        app.level.failureReason = 'mistakes';
+        playErrorSound();
+        setState(GAME_STATES.GAME_OVER);
+      } else if (
+        app.risingWater.active &&
+        isLowerControlSubmerged(0) &&
+        isLowerControlSubmerged(1) &&
+        !allOpen
+      ) {
+        app.level.failureReason = 'submerged';
+        playErrorSound();
         setState(GAME_STATES.GAME_OVER);
       }
     }
@@ -689,6 +787,8 @@
   }
 
   function updateSiphon(dt) {
+    if (app.state !== GAME_STATES.PLAYING) return;
+
     const s = app.siphon;
     const c = app.clepsydra;
 
@@ -2199,7 +2299,7 @@
 
     // Completion panel
     const panelW = 460;
-    const panelH = 260;
+    const panelH = 310;
     const panelX = (LOGICAL_WIDTH - panelW) * 0.5;
     const panelY = 235;
 
@@ -2261,32 +2361,118 @@
 
     ctx.fillStyle = THEME.textMuted;
     ctx.font = '600 12px "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(`REPLAY LEVEL ${app.level.number}`, LOGICAL_WIDTH * 0.5, replayBtn.y + 21);
+    ctx.fillText(`RETRY LEVEL ${app.level.number}`, LOGICAL_WIDTH * 0.5, replayBtn.y + 21);
+
+    // Restart and Main Menu buttons
+    const restartBtn = { x: LOGICAL_WIDTH * 0.5 - 155, y: 486, w: 145, h: 38 };
+    const menuBtn = { x: LOGICAL_WIDTH * 0.5 + 10, y: 486, w: 145, h: 38 };
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.strokeStyle = THEME.panelBorder;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(restartBtn.x, restartBtn.y, restartBtn.w, restartBtn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.textPrimary;
+    ctx.font = '600 13px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('RESTART GAME', restartBtn.x + restartBtn.w * 0.5, restartBtn.y + 24);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.strokeStyle = THEME.panelBorder;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(menuBtn.x, menuBtn.y, menuBtn.w, menuBtn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '600 12px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('MAIN MENU', menuBtn.x + menuBtn.w * 0.5, menuBtn.y + 24);
 
     ctx.restore();
   }
 
   function renderGameOverOverlay(ctx) {
     ctx.save();
-    ctx.fillStyle = 'rgba(11, 21, 32, 0.68)';
+    ctx.fillStyle = 'rgba(11, 21, 32, 0.72)';
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    ctx.fillStyle = '#f87171';
-    ctx.font = '700 34px "Segoe UI", Roboto, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('TIMING MISMATCH', LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.43);
+    const panelW = 460;
+    const panelH = 265;
+    const panelX = (LOGICAL_WIDTH - panelW) * 0.5;
+    const panelY = 235;
 
+    ctx.fillStyle = THEME.panelBg;
+    ctx.strokeStyle = '#f87171';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(panelX, panelY, panelW, panelH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#f87171';
+    ctx.font = '700 30px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('LEVEL FAILED', LOGICAL_WIDTH * 0.5, panelY + 54);
+
+    const submergedFail = app.level.failureReason === 'submerged';
     ctx.fillStyle = THEME.textPrimary;
-    ctx.font = '500 16px "Segoe UI", Roboto, sans-serif';
+    ctx.font = '500 14px "Segoe UI", Roboto, sans-serif';
     ctx.fillText(
-      'Too many mistimed gate attempts. Wait for each vessel to reach its target.',
+      submergedFail
+        ? 'Lower gate levers were submerged before completion.'
+        : 'Too many mistimed gate attempts.',
       LOGICAL_WIDTH * 0.5,
-      LOGICAL_HEIGHT * 0.5
+      panelY + 92
     );
 
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '600 13px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(`Score: ${app.score.total}`, LOGICAL_WIDTH * 0.5, panelY + 120);
+
+    // Retry Level & Restart Game buttons (match hitboxes in handlePointerDown)
+    const retryBtn = { x: LOGICAL_WIDTH * 0.5 - 155, y: 390, w: 145, h: 40 };
+    const restartBtn = { x: LOGICAL_WIDTH * 0.5 + 10, y: 390, w: 145, h: 40 };
+    const menuBtn = { x: LOGICAL_WIDTH * 0.5 - 80, y: 446, w: 160, h: 34 };
+
+    ctx.fillStyle = 'rgba(234, 182, 118, 0.22)';
+    ctx.strokeStyle = THEME.accentGold;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(retryBtn.x, retryBtn.y, retryBtn.w, retryBtn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.fillStyle = THEME.accentGold;
-    ctx.font = '600 15px "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('CLICK OR PRESS SPACE TO RETRY LEVEL 1', LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.57);
+    ctx.font = '700 13px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(`RETRY LEVEL ${app.level.number}`, retryBtn.x + retryBtn.w * 0.5, retryBtn.y + 25);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.strokeStyle = THEME.panelBorder;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(restartBtn.x, restartBtn.y, restartBtn.w, restartBtn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.textPrimary;
+    ctx.font = '600 13px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('RESTART GAME', restartBtn.x + restartBtn.w * 0.5, restartBtn.y + 25);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.strokeStyle = THEME.panelBorder;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(menuBtn.x, menuBtn.y, menuBtn.w, menuBtn.h, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '600 11px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('MAIN MENU', LOGICAL_WIDTH * 0.5, menuBtn.y + 21);
+
     ctx.restore();
   }
 
