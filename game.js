@@ -183,6 +183,13 @@
       swayOffset: 0,
       gondolaSway: 0,
     },
+    score: {
+      total: 0,
+      levelScore: 0,
+      lastBonusText: '',
+      lastBonusTimer: 0,
+      lastBonusColor: '#5eead4',
+    },
   };
 
   /* -------------------------------------------------------------------------- */
@@ -383,6 +390,13 @@
     app.wind.swayOffset = 0;
     app.wind.gondolaSway = 0;
 
+    if (cfg.number === 1) {
+      app.score.total = 0;
+    }
+    app.score.levelScore = 0;
+    app.score.lastBonusText = '';
+    app.score.lastBonusTimer = 0;
+
     setState(GAME_STATES.PLAYING);
   }
 
@@ -459,6 +473,14 @@
     return surfaceY <= vessel.y + vessel.height + 28;
   }
 
+  function addScore(points, label) {
+    app.score.total = Math.max(0, app.score.total + points);
+    app.score.levelScore = Math.max(0, app.score.levelScore + points);
+    app.score.lastBonusText = label || (points >= 0 ? `+${points}` : `${points}`);
+    app.score.lastBonusTimer = 2.0;
+    app.score.lastBonusColor = points >= 0 ? '#5eead4' : '#f87171';
+  }
+
   function toggleGate(index) {
     const gate = app.gates[index];
     const vessel = app.siphon.vessels[index];
@@ -483,6 +505,14 @@
       gate.feedbackType = 'success';
       gate.feedbackTimer = 1.6;
       gate.feedbackText = 'GATE OPEN!';
+
+      const basePts = 100 * app.level.number;
+      const isPrecise = Math.abs(vessel.level - vessel.targetLevel) <= 0.015;
+      const precisionBonus = isPrecise ? 50 : 0;
+      addScore(
+        basePts + precisionBonus,
+        isPrecise ? `+${basePts + precisionBonus} PRECISION!` : `+${basePts} GATE`
+      );
     } else {
       gate.isOpen = false;
       gate.feedbackType = 'error';
@@ -490,6 +520,7 @@
       gate.feedbackText = 'NOT AT TARGET!';
       if (app.state === GAME_STATES.PLAYING) {
         app.level.mistakes += 1;
+        addScore(-50, '-50 MISTAKE');
       }
     }
   }
@@ -513,8 +544,18 @@
     }
     app.clepsydra.gateOpen = allOpen;
 
+    if (app.score.lastBonusTimer > 0) {
+      app.score.lastBonusTimer = Math.max(0, app.score.lastBonusTimer - dt);
+    }
+
     if (app.state === GAME_STATES.PLAYING) {
       if (allOpen) {
+        const clearPts = 200 * app.level.number;
+        const noMistakeBonus = app.level.mistakes === 0 ? 250 : 0;
+        addScore(
+          clearPts + noMistakeBonus,
+          noMistakeBonus > 0 ? `+${clearPts + noMistakeBonus} PERFECT!` : `+${clearPts} CLEAR`
+        );
         setState(GAME_STATES.VICTORY);
       } else if (app.level.mistakes >= app.level.maxMistakes) {
         setState(GAME_STATES.GAME_OVER);
@@ -1727,6 +1768,21 @@
     ctx.fillStyle = THEME.textMuted;
     ctx.font = '400 11px "Segoe UI", Roboto, sans-serif';
     ctx.fillText('Click vessel to route  |  [1]/[2] or Click GATE to open', 40, 114);
+
+    // Live score in HUD
+    ctx.textAlign = 'right';
+    ctx.fillStyle = THEME.accentCyan;
+    ctx.font = '700 12px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(`SCORE: ${app.score.total}`, 464, 114);
+
+    if (app.score.lastBonusTimer > 0 && app.score.lastBonusText) {
+      ctx.globalAlpha = Math.min(1, app.score.lastBonusTimer);
+      ctx.fillStyle = app.score.lastBonusColor;
+      ctx.font = '700 11px "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(app.score.lastBonusText, 464, 90);
+      ctx.globalAlpha = 1;
+    }
+
     ctx.restore();
 
     if (app.wind.active) {
@@ -1833,7 +1889,15 @@
     ctx.fillText(
       `Time: ${app.level.elapsedTime.toFixed(1)}s   |   Mistakes: ${app.level.mistakes}/${app.level.maxMistakes}`,
       LOGICAL_WIDTH * 0.5,
-      panelY + 96
+      panelY + 92
+    );
+
+    ctx.fillStyle = THEME.accentGold;
+    ctx.font = '700 15px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(
+      `Total Score: ${app.score.total}   (+${app.score.levelScore} this level)`,
+      LOGICAL_WIDTH * 0.5,
+      panelY + 118
     );
 
     // Proceed to Level 2 button (matches hitbox in handlePointerDown)
