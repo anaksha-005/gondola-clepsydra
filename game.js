@@ -1706,27 +1706,34 @@
 
   function renderLevelHud(ctx) {
     ctx.save();
+    const cardX = 24;
+    const cardY = 18;
+    const cardW = 490;
+    const cardH = 128;
+
     ctx.fillStyle = THEME.panelBg;
     ctx.strokeStyle = THEME.panelBorder;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.roundRect(24, 20, 455, 112, 10);
+    ctx.roundRect(cardX, cardY, cardW, cardH, 10);
     ctx.fill();
     ctx.stroke();
 
+    // Row 1: Level name, Elapsed Time, Mistake pips
     ctx.fillStyle = THEME.accentGold;
     ctx.font = '700 13px "Segoe UI", Roboto, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(app.level.name.toUpperCase(), 40, 44);
+    ctx.fillText(app.level.name.toUpperCase(), cardX + 16, cardY + 24);
 
-    // Mistake pips (top-right of HUD)
     ctx.fillStyle = THEME.textMuted;
-    ctx.font = '600 11px "Segoe UI", Roboto, sans-serif';
+    ctx.font = '600 12px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(`TIME: ${app.level.elapsedTime.toFixed(1)}s`, cardX + 270, cardY + 24);
+
     ctx.textAlign = 'right';
-    ctx.fillText('MISTAKES', 410, 43);
+    ctx.fillText('MISTAKES', cardX + cardW - 64, cardY + 24);
     for (let i = 0; i < app.level.maxMistakes; i++) {
-      const px = 426 + i * 16;
-      const py = 39;
+      const px = cardX + cardW - 48 + i * 15;
+      const py = cardY + 20;
       ctx.beginPath();
       ctx.arc(px, py, 5, 0, Math.PI * 2);
       if (i < app.level.mistakes) {
@@ -1739,54 +1746,61 @@
       }
     }
 
-    // Objective & remaining checklist
+    // Row 2: Target vessel levels & live match status
+    const v1 = app.siphon.vessels[0];
+    const v2 = app.siphon.vessels[1];
     ctx.textAlign = 'left';
-    ctx.fillStyle = THEME.textPrimary;
-    ctx.font = '500 13px "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(`Objective: ${app.level.objective}`, 40, 66);
-
-    const v1Matched = app.siphon.vessels[0]?.matched;
-    const v2Matched = app.siphon.vessels[1]?.matched;
-    const openGates = app.gates.filter((g) => g.isOpen).length;
-
     ctx.font = '600 12px "Segoe UI", Roboto, sans-serif';
-    ctx.fillStyle = v1Matched ? '#5eead4' : THEME.textMuted;
-    ctx.fillText(`${v1Matched ? '✓' : '○'} V1 Target`, 40, 90);
 
-    ctx.fillStyle = v2Matched ? '#5eead4' : THEME.textMuted;
-    ctx.fillText(`${v2Matched ? '✓' : '○'} V2 Target`, 145, 90);
-
-    ctx.fillStyle = openGates === app.gates.length ? '#5eead4' : THEME.accentGold;
-    ctx.fillText(`Gates: ${openGates}/${app.gates.length}`, 255, 90);
-
-    if (app.risingWater.active) {
-      const pct = Math.round(app.risingWater.level * 100);
-      ctx.fillStyle = pct >= 70 ? '#f87171' : pct >= 40 ? THEME.accentGold : THEME.accentCyan;
-      ctx.fillText(`Waterline: ${pct}%`, 350, 90);
+    if (v1) {
+      ctx.fillStyle = v1.matched ? '#5eead4' : THEME.textPrimary;
+      ctx.fillText(
+        `${v1.matched ? '✓' : '○'} V1: ${Math.round(v1.level * 100)}% / ${Math.round(v1.targetLevel * 100)}%`,
+        cardX + 16,
+        cardY + 52
+      );
+    }
+    if (v2) {
+      ctx.fillStyle = v2.matched ? '#5eead4' : THEME.textPrimary;
+      ctx.fillText(
+        `${v2.matched ? '✓' : '○'} V2: ${Math.round(v2.level * 100)}% / ${Math.round(v2.targetLevel * 100)}%`,
+        cardX + 175,
+        cardY + 52
+      );
     }
 
-    ctx.fillStyle = THEME.textMuted;
-    ctx.font = '400 11px "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('Click vessel to route  |  [1]/[2] or Click GATE to open', 40, 114);
+    // Row 3: Remaining objectives, Live Score & Bonus callout
+    const openGates = app.gates.filter((g) => g.isOpen).length;
+    ctx.fillStyle = openGates === app.gates.length ? '#5eead4' : THEME.accentGold;
+    ctx.fillText(`Gates: ${openGates}/${app.gates.length}`, cardX + 16, cardY + 78);
 
-    // Live score in HUD
     ctx.textAlign = 'right';
     ctx.fillStyle = THEME.accentCyan;
-    ctx.font = '700 12px "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(`SCORE: ${app.score.total}`, 464, 114);
+    ctx.font = '700 13px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(`SCORE: ${app.score.total}`, cardX + cardW - 16, cardY + 78);
 
     if (app.score.lastBonusTimer > 0 && app.score.lastBonusText) {
       ctx.globalAlpha = Math.min(1, app.score.lastBonusTimer);
       ctx.fillStyle = app.score.lastBonusColor;
       ctx.font = '700 11px "Segoe UI", Roboto, sans-serif';
-      ctx.fillText(app.score.lastBonusText, 464, 90);
+      ctx.fillText(app.score.lastBonusText, cardX + cardW - 16, cardY + 52);
       ctx.globalAlpha = 1;
     }
 
+    // Row 4: Controls hint
+    ctx.textAlign = 'left';
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '400 11px "Segoe UI", Roboto, sans-serif';
+    const hint =
+      app.level.number === 2
+        ? 'Siphons: [Q]/[E] or Click  |  Gates: [1]/[2] or Click  |  [P] Pause'
+        : 'Click vessel to route  |  [1]/[2] or Click GATE to open  |  [P] Pause';
+    ctx.fillText(hint, cardX + 16, cardY + 108);
+
     ctx.restore();
 
-    if (app.wind.active) {
-      renderWindIndicator(ctx);
+    if (app.level.number === 2) {
+      renderLevel2StatusHud(ctx);
     }
 
     // Clear pre-change warning before 10s waterline surge
@@ -1794,68 +1808,94 @@
       const remaining = app.risingWater.stepInterval - app.risingWater.stepTimer;
       if (remaining <= 2.5) {
         ctx.save();
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.88)';
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.92)';
         ctx.font = '700 13px "Segoe UI", Roboto, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(
           `⚠ WATERLINE RISING IN ${remaining.toFixed(1)}s`,
           LOGICAL_WIDTH * 0.5,
-          36
+          34
         );
         ctx.restore();
       }
     }
   }
 
-  function renderWindIndicator(ctx) {
+  function renderLevel2StatusHud(ctx) {
     const w = app.wind;
-    const boxW = 164;
-    const boxH = 54;
+    const rw = app.risingWater;
+    const boxW = 210;
+    const boxH = 104;
     const boxX = LOGICAL_WIDTH - boxW - 24;
-    const boxY = 20;
+    const boxY = 18;
 
     ctx.save();
     ctx.fillStyle = THEME.panelBg;
     ctx.strokeStyle = THEME.panelBorder;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 10);
     ctx.fill();
     ctx.stroke();
 
+    // Crosswind
+    const arrow = w.direction > 0 ? '→' : '←';
+    const strengthPct = Math.round(w.strength * 100);
     ctx.fillStyle = THEME.accentGold;
     ctx.font = '700 10px "Segoe UI", Roboto, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('CROSSWIND', boxX + 12, boxY + 18);
+    ctx.fillText('CROSSWIND', boxX + 12, boxY + 20);
 
-    // Direction arrow
-    const arrow = w.direction > 0 ? '→' : '←';
-    const strengthPct = Math.round(w.strength * 100);
-    ctx.fillStyle = THEME.accentCyan;
-    ctx.font = '700 14px "Segoe UI", Roboto, sans-serif';
+    ctx.fillStyle = w.strength >= 0.78 ? '#fca5a5' : THEME.accentCyan;
+    ctx.font = '700 12px "Segoe UI", Roboto, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`${arrow} ${strengthPct}%`, boxX + boxW - 12, boxY + 20);
+    ctx.fillText(`${arrow} ${strengthPct}%${w.strength >= 0.78 ? ' ⚠' : ''}`, boxX + boxW - 12, boxY + 20);
 
-    // Strength bar
     const barX = boxX + 12;
-    const barY = boxY + 32;
     const barW = boxW - 24;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
     ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, 8, 4);
+    ctx.roundRect(barX, boxY + 28, barW, 6, 3);
     ctx.fill();
 
     ctx.fillStyle = w.strength > 0.7 ? THEME.accentGold : THEME.accentCyan;
     ctx.beginPath();
-    ctx.roundRect(barX, barY, barW * w.strength, 8, 4);
+    ctx.roundRect(barX, boxY + 28, barW * w.strength, 6, 3);
     ctx.fill();
 
-    if (w.strength >= 0.78) {
-      ctx.fillStyle = '#fca5a5';
-      ctx.font = '700 9px "Segoe UI", Roboto, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('⚠ HIGH GUST', boxX + boxW * 0.5, boxY + boxH + 13);
-    }
+    // Rising Waterline
+    const waterPct = Math.round(rw.level * 100);
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '700 10px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('WATERLINE', boxX + 12, boxY + 56);
+
+    ctx.fillStyle = waterPct >= 70 ? '#f87171' : waterPct >= 40 ? THEME.accentGold : THEME.accentCyan;
+    ctx.font = '700 12px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${waterPct}%`, boxX + boxW - 12, boxY + 56);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.beginPath();
+    ctx.roundRect(barX, boxY + 64, barW, 6, 3);
+    ctx.fill();
+
+    ctx.fillStyle = waterPct >= 70 ? '#f87171' : THEME.accentCyan;
+    ctx.beginPath();
+    ctx.roundRect(barX, boxY + 64, barW * rw.level, 6, 3);
+    ctx.fill();
+
+    // Lever Availability
+    const anySubmerged = isLowerControlSubmerged(0) || isLowerControlSubmerged(1);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '700 10px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('LOWER LEVERS', boxX + 12, boxY + 90);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = anySubmerged ? '#f87171' : '#5eead4';
+    ctx.font = '700 11px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(anySubmerged ? 'SUBMERGED' : 'READY', boxX + boxW - 12, boxY + 90);
 
     ctx.restore();
   }
