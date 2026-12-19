@@ -165,6 +165,13 @@
       mistakes: 0,
       maxMistakes: 3,
     },
+    risingWater: {
+      active: false,
+      level: 0, // 0.0 (bottom) to 1.0 (submerges lower mechanical area)
+      riseRate: 0.018,
+      maxHeight: 190,
+      wavePhase: 0,
+    },
   };
 
   /* -------------------------------------------------------------------------- */
@@ -353,6 +360,10 @@
     }
     app.clepsydra.gateOpen = false;
 
+    app.risingWater.active = cfg.number === 2;
+    app.risingWater.level = 0;
+    app.risingWater.wavePhase = 0;
+
     setState(GAME_STATES.PLAYING);
   }
 
@@ -386,6 +397,15 @@
     updateClepsydra(dt);
     updateSiphon(dt);
     updateGates(dt);
+    updateRisingWater(dt);
+  }
+
+  function updateRisingWater(dt) {
+    const rw = app.risingWater;
+    if (!rw.active || app.state !== GAME_STATES.PLAYING) return;
+
+    rw.level = Math.min(1, rw.level + rw.riseRate * dt);
+    rw.wavePhase += dt * 2.2;
   }
 
   function toggleGate(index) {
@@ -580,6 +600,7 @@
     renderClepsydraMechanism(ctx);
     renderSiphonSystem(ctx);
     renderGates(ctx);
+    renderRisingWater(ctx);
     renderStateOverlay(ctx);
 
     ctx.restore();
@@ -1468,6 +1489,44 @@
     });
   }
 
+  function renderRisingWater(ctx) {
+    const rw = app.risingWater;
+    if (!rw.active || rw.level <= 0) return;
+
+    const surfaceY = LOGICAL_HEIGHT - rw.level * rw.maxHeight;
+
+    ctx.save();
+
+    // Translucent rising water body over lower mechanical area
+    const waterGrad = ctx.createLinearGradient(0, surfaceY, 0, LOGICAL_HEIGHT);
+    waterGrad.addColorStop(0, 'rgba(110, 196, 219, 0.32)');
+    waterGrad.addColorStop(1, 'rgba(14, 48, 72, 0.62)');
+    ctx.fillStyle = waterGrad;
+
+    ctx.beginPath();
+    ctx.moveTo(0, LOGICAL_HEIGHT);
+    for (let x = 0; x <= LOGICAL_WIDTH; x += 32) {
+      const waveY = surfaceY + Math.sin(rw.wavePhase + x * 0.02) * 3;
+      ctx.lineTo(x, waveY);
+    }
+    ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright waterline meniscus
+    ctx.strokeStyle = '#a5f3fc';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let x = 0; x <= LOGICAL_WIDTH; x += 32) {
+      const waveY = surfaceY + Math.sin(rw.wavePhase + x * 0.02) * 3;
+      if (x === 0) ctx.moveTo(x, waveY);
+      else ctx.lineTo(x, waveY);
+    }
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function renderStateOverlay(ctx) {
     if (app.state === GAME_STATES.TITLE) {
       renderTitleScreen(ctx);
@@ -1583,6 +1642,12 @@
 
     ctx.fillStyle = openGates === app.gates.length ? '#5eead4' : THEME.accentGold;
     ctx.fillText(`Gates: ${openGates}/${app.gates.length}`, 255, 90);
+
+    if (app.risingWater.active) {
+      const pct = Math.round(app.risingWater.level * 100);
+      ctx.fillStyle = pct >= 70 ? '#f87171' : pct >= 40 ? THEME.accentGold : THEME.accentCyan;
+      ctx.fillText(`Waterline: ${pct}%`, 350, 90);
+    }
 
     ctx.fillStyle = THEME.textMuted;
     ctx.font = '400 11px "Segoe UI", Roboto, sans-serif';
