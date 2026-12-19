@@ -10,6 +10,10 @@
   const LOGICAL_HEIGHT = 720;
   const MAX_DPR = 2;
   const MAX_DT = 0.05;
+  const MATCH_EPSILON = 1e-9;
+  const LANE_BUTTON_WIDTH = 82;
+  const GATE_BUTTON_WIDTH = 76;
+  const GATE_FEEDBACK_SHAKE = 3;
 
   const LEVEL_CONFIGS = Object.freeze({
     1: {
@@ -146,6 +150,7 @@
       {
         id: 1,
         isOpen: false,
+        scored: false,
         openProgress: 0,
         feedbackType: 'none',
         feedbackTimer: 0,
@@ -154,6 +159,7 @@
       {
         id: 2,
         isOpen: false,
+        scored: false,
         openProgress: 0,
         feedbackType: 'none',
         feedbackTimer: 0,
@@ -471,19 +477,31 @@
       }
 
       app.siphon.vessels.forEach((vessel, index) => {
-        const halfW = vessel.width * 0.5 + 10;
-        if (lx >= vessel.x - halfW && lx <= vessel.x + halfW) {
-          if (ly >= vessel.y + vessel.height + 20 && ly <= vessel.y + vessel.height + 46) {
-            toggleGate(index);
-          } else if (
-            app.level.number === 2 &&
-            ly >= vessel.y - 54 &&
-            ly <= vessel.y - 32
-          ) {
-            toggleLaneSiphon(index);
-          } else if (ly >= vessel.y - 14 && ly <= vessel.y + vessel.height + 19) {
-            app.siphon.activeOutlet = index;
-          }
+        const laneButtonHalfWidth = LANE_BUTTON_WIDTH * 0.5;
+        const gateButtonHalfWidth = GATE_BUTTON_WIDTH * 0.5 + GATE_FEEDBACK_SHAKE;
+        const inLaneButton =
+          app.level.number === 2 &&
+          lx >= vessel.x - laneButtonHalfWidth &&
+          lx <= vessel.x + laneButtonHalfWidth &&
+          ly >= vessel.y - 52 &&
+          ly <= vessel.y - 34;
+        const inGateButton =
+          lx >= vessel.x - gateButtonHalfWidth &&
+          lx <= vessel.x + gateButtonHalfWidth &&
+          ly >= vessel.y + vessel.height + 22 &&
+          ly <= vessel.y + vessel.height + 42;
+        const inVessel =
+          lx >= vessel.x - vessel.width * 0.5 - 10 &&
+          lx <= vessel.x + vessel.width * 0.5 + 10 &&
+          ly >= vessel.y - 14 &&
+          ly <= vessel.y + vessel.height + 19;
+
+        if (inLaneButton) {
+          toggleLaneSiphon(index);
+        } else if (inGateButton) {
+          toggleGate(index);
+        } else if (inVessel) {
+          app.siphon.activeOutlet = index;
         }
       });
     }
@@ -533,6 +551,7 @@
 
     for (const gate of app.gates) {
       gate.isOpen = false;
+      gate.scored = false;
       gate.openProgress = 0;
       gate.feedbackType = 'none';
       gate.feedbackTimer = 0;
@@ -696,13 +715,16 @@
       gate.feedbackText = 'GATE OPEN!';
       playGateOpenSound();
 
-      const basePts = 100 * app.level.number;
-      const isPrecise = Math.abs(vessel.level - vessel.targetLevel) <= 0.015;
-      const precisionBonus = isPrecise ? 50 : 0;
-      addScore(
-        basePts + precisionBonus,
-        isPrecise ? `+${basePts + precisionBonus} PRECISION!` : `+${basePts} GATE`
-      );
+      if (!gate.scored) {
+        const basePts = 100 * app.level.number;
+        const isPrecise = Math.abs(vessel.level - vessel.targetLevel) <= 0.015 + MATCH_EPSILON;
+        const precisionBonus = isPrecise ? 50 : 0;
+        addScore(
+          basePts + precisionBonus,
+          isPrecise ? `+${basePts + precisionBonus} PRECISION!` : `+${basePts} GATE`
+        );
+        gate.scored = true;
+      }
     } else {
       gate.isOpen = false;
       gate.feedbackType = 'error';
@@ -873,7 +895,8 @@
     for (const vessel of s.vessels) {
       const wasMatched = vessel.matched;
       vessel.displayLevel += (vessel.level - vessel.displayLevel) * Math.min(1, dt * 8);
-      vessel.matched = Math.abs(vessel.level - vessel.targetLevel) <= s.targetTolerance;
+      vessel.matched =
+        Math.abs(vessel.level - vessel.targetLevel) <= s.targetTolerance + MATCH_EPSILON;
       if (!wasMatched && vessel.matched && app.state === GAME_STATES.PLAYING) {
         playTargetMatchSound();
       }
@@ -1647,7 +1670,7 @@
   }
 
   function drawLaneSiphonToggle(ctx, x, y, index, isOn) {
-    const w = 82;
+    const w = LANE_BUTTON_WIDTH;
     const h = 18;
     const key = index === 0 ? 'Q' : 'E';
     ctx.save();
@@ -1800,14 +1823,14 @@
       ctx.fillRect(gx + barW * 0.02 + slideOffset, gy, barW * 0.48, 5);
 
       // Clickable Gate Control Button below numeric readout
-      const btnW = 76;
+      const btnW = GATE_BUTTON_WIDTH;
       const btnH = 20;
       const btnX = gx - btnW * 0.5;
       const btnY = vessel.y + vessel.height + 22;
 
       const isSubmerged = isLowerControlSubmerged(index);
       const isError = gate.feedbackType === 'error';
-      const shakeX = isError ? Math.sin(app.time * 45) * 3 : 0;
+      const shakeX = isError ? Math.sin(app.time * 45) * GATE_FEEDBACK_SHAKE : 0;
 
       ctx.fillStyle = isSubmerged
         ? 'rgba(15, 28, 42, 0.55)'
