@@ -174,6 +174,13 @@
       maxHeight: 190,
       wavePhase: 0,
     },
+    wind: {
+      active: false,
+      strength: 0,
+      direction: 1,
+      swayOffset: 0,
+      gondolaSway: 0,
+    },
   };
 
   /* -------------------------------------------------------------------------- */
@@ -368,6 +375,11 @@
     app.risingWater.stepTimer = 0;
     app.risingWater.wavePhase = 0;
 
+    app.wind.active = cfg.number === 2;
+    app.wind.strength = 0;
+    app.wind.swayOffset = 0;
+    app.wind.gondolaSway = 0;
+
     setState(GAME_STATES.PLAYING);
   }
 
@@ -402,6 +414,23 @@
     updateSiphon(dt);
     updateGates(dt);
     updateRisingWater(dt);
+    updateWind(dt);
+  }
+
+  function updateWind(dt) {
+    const w = app.wind;
+    if (!w.active || app.state !== GAME_STATES.PLAYING) {
+      w.strength = 0;
+      w.swayOffset = 0;
+      w.gondolaSway = 0;
+      return;
+    }
+
+    const wave = Math.sin(app.time * 0.45);
+    w.direction = wave >= 0 ? 1 : -1;
+    w.strength = Math.abs(wave) * 0.8 + 0.2;
+    w.swayOffset = Math.sin(app.time * 2.1) * (10 * w.strength);
+    w.gondolaSway = Math.sin(app.time * 2.4) * (0.085 * w.strength) * w.direction;
   }
 
   function updateRisingWater(dt) {
@@ -816,11 +845,13 @@
     drawMechanicalStation(ctx, summit.x, summit.y, 'SUMMIT', -1);
 
     // Primary track cables (upper) & haulage cables (lower)
-    drawCatenaryCable(ctx, valley.x, valley.y, pylon.x, pylon.y, 34, THEME.cableHighlight, 2.8);
-    drawCatenaryCable(ctx, pylon.x, pylon.y, summit.x, summit.y, 24, THEME.cableHighlight, 2.8);
+    const sag1 = 34 + app.wind.swayOffset;
+    const sag2 = 24 + app.wind.swayOffset * 0.85;
+    drawCatenaryCable(ctx, valley.x, valley.y, pylon.x, pylon.y, sag1, THEME.cableHighlight, 2.8);
+    drawCatenaryCable(ctx, pylon.x, pylon.y, summit.x, summit.y, sag2, THEME.cableHighlight, 2.8);
 
-    drawCatenaryCable(ctx, valley.x, valley.y + 13, pylon.x, pylon.y + 13, 39, THEME.cableSteel, 1.6);
-    drawCatenaryCable(ctx, pylon.x, pylon.y + 13, summit.x, summit.y + 13, 28, THEME.cableSteel, 1.6);
+    drawCatenaryCable(ctx, valley.x, valley.y + 13, pylon.x, pylon.y + 13, sag1 + 5, THEME.cableSteel, 1.6);
+    drawCatenaryCable(ctx, pylon.x, pylon.y + 13, summit.x, summit.y + 13, sag2 + 4, THEME.cableSteel, 1.6);
 
     // Level 2: second split tramway lane
     if (app.level.number === 2) {
@@ -831,7 +862,7 @@
         valley.y + laneOffset,
         pylon.x,
         pylon.y + laneOffset,
-        34,
+        sag1,
         THEME.accentGold,
         2.2
       );
@@ -841,7 +872,7 @@
         pylon.y + laneOffset,
         summit.x,
         summit.y + laneOffset,
-        24,
+        sag2,
         THEME.accentGold,
         2.2
       );
@@ -849,13 +880,13 @@
 
     // Counter-balanced gondola cabins
     const tA = app.ambientT;
-    const posA = getPointOnCatenary(valley.x, valley.y, pylon.x, pylon.y, 34, tA);
-    const swayA = Math.sin(app.time * 1.15) * 0.032;
+    const posA = getPointOnCatenary(valley.x, valley.y, pylon.x, pylon.y, sag1, tA);
+    const swayA = Math.sin(app.time * 1.15) * 0.032 + app.wind.gondolaSway;
     drawGondolaCabin(ctx, posA.x, posA.y, swayA, 'G1');
 
     const tB = 1 - app.ambientT * 0.85;
-    const posB = getPointOnCatenary(pylon.x, pylon.y, summit.x, summit.y, 24, tB);
-    const swayB = Math.sin(app.time * 1.15 + 1.4) * 0.028;
+    const posB = getPointOnCatenary(pylon.x, pylon.y, summit.x, summit.y, sag2, tB);
+    const swayB = Math.sin(app.time * 1.15 + 1.4) * 0.028 + app.wind.gondolaSway;
     drawGondolaCabin(ctx, posB.x, posB.y, swayB, 'G2');
   }
 
@@ -1693,6 +1724,56 @@
     ctx.fillStyle = THEME.textMuted;
     ctx.font = '400 11px "Segoe UI", Roboto, sans-serif';
     ctx.fillText('Click vessel to route  |  [1]/[2] or Click GATE to open', 40, 114);
+    ctx.restore();
+
+    if (app.wind.active) {
+      renderWindIndicator(ctx);
+    }
+  }
+
+  function renderWindIndicator(ctx) {
+    const w = app.wind;
+    const boxW = 164;
+    const boxH = 54;
+    const boxX = LOGICAL_WIDTH - boxW - 24;
+    const boxY = 20;
+
+    ctx.save();
+    ctx.fillStyle = THEME.panelBg;
+    ctx.strokeStyle = THEME.panelBorder;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.accentGold;
+    ctx.font = '700 10px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('CROSSWIND', boxX + 12, boxY + 18);
+
+    // Direction arrow
+    const arrow = w.direction > 0 ? '→' : '←';
+    const strengthPct = Math.round(w.strength * 100);
+    ctx.fillStyle = THEME.accentCyan;
+    ctx.font = '700 14px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${arrow} ${strengthPct}%`, boxX + boxW - 12, boxY + 20);
+
+    // Strength bar
+    const barX = boxX + 12;
+    const barY = boxY + 32;
+    const barW = boxW - 24;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, 8, 4);
+    ctx.fill();
+
+    ctx.fillStyle = w.strength > 0.7 ? THEME.accentGold : THEME.accentCyan;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW * w.strength, 8, 4);
+    ctx.fill();
+
     ctx.restore();
   }
 
