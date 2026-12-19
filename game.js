@@ -109,6 +109,7 @@
       dripAccumulator: 0,
       flowPhase: 0,
       activeOutlet: 0,
+      laneActive: [true, true],
       drops: [],
       vessels: [
         {
@@ -242,6 +243,10 @@
         toggleGate(1);
       } else if (event.code === 'KeyG') {
         toggleGate(app.siphon.activeOutlet);
+      } else if (app.level.number === 2 && event.code === 'KeyQ') {
+        toggleLaneSiphon(0);
+      } else if (app.level.number === 2 && event.code === 'KeyE') {
+        toggleLaneSiphon(1);
       }
     }
   }
@@ -291,6 +296,12 @@
         if (lx >= vessel.x - halfW && lx <= vessel.x + halfW) {
           if (ly >= vessel.y + vessel.height + 20 && ly <= vessel.y + vessel.height + 46) {
             toggleGate(index);
+          } else if (
+            app.level.number === 2 &&
+            ly >= vessel.y - 54 &&
+            ly <= vessel.y - 32
+          ) {
+            toggleLaneSiphon(index);
           } else if (ly >= vessel.y - 14 && ly <= vessel.y + vessel.height + 19) {
             app.siphon.activeOutlet = index;
           }
@@ -331,6 +342,7 @@
     app.siphon.drops = [];
     app.siphon.dripAccumulator = 0;
     app.siphon.activeOutlet = 0;
+    app.siphon.laneActive = [true, true];
 
     for (const gate of app.gates) {
       gate.isOpen = false;
@@ -432,6 +444,11 @@
     }
   }
 
+  function toggleLaneSiphon(index) {
+    if (index < 0 || index >= app.siphon.laneActive.length) return;
+    app.siphon.laneActive[index] = !app.siphon.laneActive[index];
+  }
+
   function setDripRate(rate) {
     app.siphon.dripRate = Math.max(0.25, Math.min(6.0, rate));
   }
@@ -455,16 +472,31 @@
 
       if (s.dripAccumulator >= 1) {
         s.dripAccumulator -= 1;
-        const targetIndex = s.activeOutlet;
-        const vessel = s.vessels[targetIndex];
-        s.drops.push({
-          x: vessel.x,
-          y: vessel.y - 26,
-          vy: 35,
-          radius: 3.2,
-          targetIndex,
-        });
-        s.activeOutlet = (s.activeOutlet + 1) % s.vessels.length;
+        if (app.level.number === 2) {
+          // Level 2: dual independent lanes
+          s.vessels.forEach((vessel, idx) => {
+            if (s.laneActive[idx]) {
+              s.drops.push({
+                x: vessel.x,
+                y: vessel.y - 26,
+                vy: 35,
+                radius: 3.2,
+                targetIndex: idx,
+              });
+            }
+          });
+        } else {
+          // Level 1: single routed siphon
+          const targetIndex = s.activeOutlet;
+          const vessel = s.vessels[targetIndex];
+          s.drops.push({
+            x: vessel.x,
+            y: vessel.y - 26,
+            vy: 35,
+            radius: 3.2,
+            targetIndex,
+          });
+        }
       }
     }
 
@@ -742,6 +774,31 @@
 
     drawCatenaryCable(ctx, valley.x, valley.y + 13, pylon.x, pylon.y + 13, 39, THEME.cableSteel, 1.6);
     drawCatenaryCable(ctx, pylon.x, pylon.y + 13, summit.x, summit.y + 13, 28, THEME.cableSteel, 1.6);
+
+    // Level 2: second split tramway lane
+    if (app.level.number === 2) {
+      const laneOffset = 46;
+      drawCatenaryCable(
+        ctx,
+        valley.x,
+        valley.y + laneOffset,
+        pylon.x,
+        pylon.y + laneOffset,
+        34,
+        THEME.accentGold,
+        2.2
+      );
+      drawCatenaryCable(
+        ctx,
+        pylon.x,
+        pylon.y + laneOffset,
+        summit.x,
+        summit.y + laneOffset,
+        24,
+        THEME.accentGold,
+        2.2
+      );
+    }
 
     // Counter-balanced gondola cabins
     const tA = app.ambientT;
@@ -1184,9 +1241,16 @@
 
     // Draw siphon tubes from clepsydra reservoir to each target vessel nozzle
     s.vessels.forEach((vessel, index) => {
-      const isActiveOutlet = index === s.activeOutlet;
-      drawSiphonTube(ctx, sourceX, sourceY, vessel.x, vessel.y - 28, s.flowPhase, c.active);
+      const isLevel2 = app.level.number === 2;
+      const laneOn = isLevel2 ? s.laneActive[index] : true;
+      const isActiveOutlet = isLevel2 ? laneOn : index === s.activeOutlet;
+
+      drawSiphonTube(ctx, sourceX, sourceY, vessel.x, vessel.y - 28, s.flowPhase, c.active && laneOn);
       drawTargetVessel(ctx, vessel, isActiveOutlet);
+
+      if (isLevel2) {
+        drawLaneSiphonToggle(ctx, vessel.x, vessel.y - 52, index, laneOn);
+      }
     });
 
     // Draw falling water droplets
@@ -1202,6 +1266,26 @@
       ctx.arc(drop.x - 1, drop.y - 1, drop.radius * 0.35, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  function drawLaneSiphonToggle(ctx, x, y, index, isOn) {
+    const w = 82;
+    const h = 18;
+    const key = index === 0 ? 'Q' : 'E';
+    ctx.save();
+    ctx.fillStyle = isOn ? 'rgba(110, 196, 219, 0.22)' : 'rgba(11, 21, 32, 0.78)';
+    ctx.strokeStyle = isOn ? THEME.accentCyan : THEME.panelBorder;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(x - w * 0.5, y, w, h, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isOn ? THEME.accentCyan : THEME.textMuted;
+    ctx.font = '600 9px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`SIPHON ${isOn ? 'ON' : 'OFF'} [${key}]`, x, y + 12);
     ctx.restore();
   }
 
