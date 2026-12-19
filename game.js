@@ -19,15 +19,17 @@
       dripRate: 1.1,
       targets: [0.65, 0.5],
       startingLevels: [0.2, 0.15],
+      tolerance: 0.05,
       maxMistakes: 3,
     },
     2: {
       number: 2,
       name: 'Level 2: Twin Currents',
-      objective: 'Match V1 (80%) & V2 (45%), then open both gates.',
-      dripRate: 1.65,
-      targets: [0.8, 0.45],
+      objective: 'Match V1 (75%) & V2 (45%) (±3.5%) before levers submerge.',
+      dripRate: 1.55,
+      targets: [0.75, 0.45],
       startingLevels: [0.15, 0.1],
+      tolerance: 0.035,
       maxMistakes: 3,
     },
   });
@@ -348,6 +350,7 @@
 
     setDripRate(cfg.dripRate);
     setVesselTargets(cfg.targets);
+    app.siphon.targetTolerance = cfg.tolerance ?? 0.05;
 
     app.siphon.vessels.forEach((vessel, idx) => {
       vessel.level = cfg.startingLevels[idx] ?? 0.2;
@@ -1729,6 +1732,23 @@
     if (app.wind.active) {
       renderWindIndicator(ctx);
     }
+
+    // Clear pre-change warning before 10s waterline surge
+    if (app.risingWater.active && app.risingWater.targetLevel < 1) {
+      const remaining = app.risingWater.stepInterval - app.risingWater.stepTimer;
+      if (remaining <= 2.5) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.88)';
+        ctx.font = '700 13px "Segoe UI", Roboto, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          `⚠ WATERLINE RISING IN ${remaining.toFixed(1)}s`,
+          LOGICAL_WIDTH * 0.5,
+          36
+        );
+        ctx.restore();
+      }
+    }
   }
 
   function renderWindIndicator(ctx) {
@@ -1773,6 +1793,13 @@
     ctx.beginPath();
     ctx.roundRect(barX, barY, barW * w.strength, 8, 4);
     ctx.fill();
+
+    if (w.strength >= 0.78) {
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = '700 9px "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⚠ HIGH GUST', boxX + boxW * 0.5, boxY + boxH + 13);
+    }
 
     ctx.restore();
   }
