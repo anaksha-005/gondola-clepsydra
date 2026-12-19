@@ -90,9 +90,32 @@
       activeOutlet: 0,
       drops: [],
       vessels: [
-        { x: 470, y: 610, width: 34, height: 52, level: 0.28, ripple: 0 },
-        { x: 810, y: 610, width: 34, height: 52, level: 0.22, ripple: 0 },
+        {
+          id: 'V1',
+          x: 470,
+          y: 605,
+          width: 40,
+          height: 58,
+          level: 0.28,
+          displayLevel: 0.28,
+          targetLevel: 0.7,
+          matched: false,
+          ripple: 0,
+        },
+        {
+          id: 'V2',
+          x: 810,
+          y: 605,
+          width: 40,
+          height: 58,
+          level: 0.22,
+          displayLevel: 0.22,
+          targetLevel: 0.55,
+          matched: false,
+          ripple: 0,
+        },
       ],
+      targetTolerance: 0.05,
     },
   };
 
@@ -165,9 +188,28 @@
     }
   }
 
-  function handlePointerDown() {
+  function handlePointerDown(event) {
     if (app.state === GAME_STATES.TITLE) {
       setState(GAME_STATES.PLAYING);
+      return;
+    }
+
+    if (app.state === GAME_STATES.PLAYING) {
+      const rect = app.canvas.getBoundingClientRect();
+      const lx = (event.clientX - rect.left - app.viewport.offsetX) / app.viewport.scale;
+      const ly = (event.clientY - rect.top - app.viewport.offsetY) / app.viewport.scale;
+
+      app.siphon.vessels.forEach((vessel, index) => {
+        const halfW = vessel.width * 0.5 + 10;
+        if (
+          lx >= vessel.x - halfW &&
+          lx <= vessel.x + halfW &&
+          ly >= vessel.y - 14 &&
+          ly <= vessel.y + vessel.height + 24
+        ) {
+          app.siphon.activeOutlet = index;
+        }
+      });
     }
   }
 
@@ -213,6 +255,15 @@
     app.siphon.dripRate = Math.max(0.25, Math.min(6.0, rate));
   }
 
+  function setVesselTargets(targets) {
+    if (!Array.isArray(targets)) return;
+    app.siphon.vessels.forEach((vessel, idx) => {
+      if (typeof targets[idx] === 'number') {
+        vessel.targetLevel = Math.max(0.1, Math.min(0.95, targets[idx]));
+      }
+    });
+  }
+
   function updateSiphon(dt) {
     const s = app.siphon;
     const c = app.clepsydra;
@@ -252,12 +303,19 @@
       }
     }
 
-    // Decay vessel surface ripples
+    // Smoothly animate displayLevel, decay ripples, and sync gate-matching state
+    let allMatched = true;
     for (const vessel of s.vessels) {
+      vessel.displayLevel += (vessel.level - vessel.displayLevel) * Math.min(1, dt * 8);
+      vessel.matched = Math.abs(vessel.level - vessel.targetLevel) <= s.targetTolerance;
+      if (!vessel.matched) {
+        allMatched = false;
+      }
       if (vessel.ripple > 0) {
         vessel.ripple = Math.max(0, vessel.ripple - dt * 2.4);
       }
     }
+    c.gateOpen = allMatched;
   }
 
   function updateClepsydra(dt) {
@@ -943,10 +1001,11 @@
     const sourceY = c.y + 52;
 
     // Draw siphon tubes from clepsydra reservoir to each target vessel nozzle
-    for (const vessel of s.vessels) {
+    s.vessels.forEach((vessel, index) => {
+      const isActiveOutlet = index === s.activeOutlet;
       drawSiphonTube(ctx, sourceX, sourceY, vessel.x, vessel.y - 28, s.flowPhase, c.active);
-      drawTargetVessel(ctx, vessel);
-    }
+      drawTargetVessel(ctx, vessel, isActiveOutlet);
+    });
 
     // Draw falling water droplets
     ctx.save();
@@ -997,29 +1056,33 @@
     ctx.restore();
   }
 
-  function drawTargetVessel(ctx, vessel) {
-    const { x, y, width, height, level, ripple } = vessel;
+  function drawTargetVessel(ctx, vessel, isActiveOutlet) {
+    const { x, y, width, height, level, displayLevel, targetLevel, matched, ripple, id } = vessel;
     const left = x - width * 0.5;
 
     ctx.save();
 
     // Vessel glass body
-    ctx.fillStyle = 'rgba(11, 21, 32, 0.82)';
-    ctx.strokeStyle = THEME.cableHighlight;
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(11, 21, 32, 0.85)';
+    ctx.strokeStyle = matched
+      ? THEME.accentCyan
+      : isActiveOutlet
+      ? THEME.accentGold
+      : THEME.cableHighlight;
+    ctx.lineWidth = isActiveOutlet || matched ? 2.2 : 1.5;
     ctx.beginPath();
     ctx.roundRect(left, y, width, height, 5);
     ctx.fill();
     ctx.stroke();
 
-    // Water fill
-    const clamped = Math.max(0, Math.min(1, level));
+    // Animated water fill using displayLevel
+    const clamped = Math.max(0, Math.min(1, displayLevel));
     const fillH = Math.max(0, (height - 8) * clamped);
     const fillY = y + height - 4 - fillH;
 
     if (fillH > 0) {
-      ctx.fillStyle = THEME.accentCyan;
-      ctx.globalAlpha = 0.78;
+      ctx.fillStyle = matched ? '#5eead4' : THEME.accentCyan;
+      ctx.globalAlpha = 0.8;
       ctx.beginPath();
       ctx.roundRect(left + 3, fillY, width - 6, fillH, 3);
       ctx.fill();
@@ -1040,6 +1103,34 @@
         ctx.globalAlpha = 1;
       }
     }
+
+    // Configurable target level marker
+    const targetY = y + height - 4 - (height - 8) * Math.max(0, Math.min(1, targetLevel));
+    ctx.strokeStyle = matched ? '#5eead4' : THEME.accentGold;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(left + 2, targetY);
+    ctx.lineTo(left + width - 2, targetY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Small target pointer triangle on right edge
+    ctx.fillStyle = matched ? '#5eead4' : THEME.accentGold;
+    ctx.beginPath();
+    ctx.moveTo(left + width + 2, targetY);
+    ctx.lineTo(left + width + 7, targetY - 3.5);
+    ctx.lineTo(left + width + 7, targetY + 3.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Numeric level indicator (current% / target%)
+    const currentPct = Math.round(level * 100);
+    const targetPct = Math.round(targetLevel * 100);
+    ctx.fillStyle = matched ? '#5eead4' : THEME.textPrimary;
+    ctx.font = '600 10px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${id}: ${currentPct}% / ${targetPct}%`, x, y + height + 15);
 
     ctx.restore();
   }
