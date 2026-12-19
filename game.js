@@ -71,6 +71,18 @@
     lastTimestamp: 0,
     rafId: null,
     ambientT: 0.38,
+    clepsydra: {
+      x: 640,
+      y: 555,
+      active: true,
+      sheaveAngle: 0,
+      gearAngle: 0,
+      pulleyAngle: 0,
+      angularVelocity: 0.35,
+      waterLevel: 0.62,
+      waterPulse: 0,
+      gateOpen: false,
+    },
   };
 
   /* -------------------------------------------------------------------------- */
@@ -181,6 +193,33 @@
       // Gentle ambient gondola oscillation along the span
       app.ambientT = 0.5 + 0.24 * Math.sin(app.time * 0.22);
     }
+
+    updateClepsydra(dt);
+  }
+
+  function updateClepsydra(dt) {
+    const c = app.clepsydra;
+    let targetVel = 0;
+
+    if (app.state === GAME_STATES.PLAYING) {
+      c.active = true;
+      targetVel = 0.85;
+    } else if (app.state === GAME_STATES.TITLE) {
+      c.active = true;
+      targetVel = 0.35;
+    } else {
+      c.active = false;
+      targetVel = 0;
+    }
+
+    // Smooth acceleration/deceleration
+    const ease = Math.min(1, dt * 4.5);
+    c.angularVelocity += (targetVel - c.angularVelocity) * ease;
+
+    c.sheaveAngle = (c.sheaveAngle + c.angularVelocity * dt) % (Math.PI * 2);
+    c.gearAngle = (c.gearAngle - c.angularVelocity * 1.6 * dt) % (Math.PI * 2);
+    c.pulleyAngle = (c.pulleyAngle + c.angularVelocity * 2.2 * dt) % (Math.PI * 2);
+    c.waterPulse += dt * (c.active ? 2.8 : 0.6);
   }
 
   /* -------------------------------------------------------------------------- */
@@ -204,6 +243,7 @@
 
     renderMountainBackdrop(ctx);
     renderTramwaySpan(ctx);
+    renderClepsydraMechanism(ctx);
     renderStateOverlay(ctx);
 
     ctx.restore();
@@ -607,6 +647,222 @@
       ctx.font = '700 8px "Segoe UI", Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(label, 0, 60);
+    }
+
+    ctx.restore();
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Central Cable-Sheave Clepsydra Mechanism                                  */
+  /* -------------------------------------------------------------------------- */
+
+  function renderClepsydraMechanism(ctx) {
+    const c = app.clepsydra;
+    const cx = c.x;
+    const cy = c.y;
+
+    ctx.save();
+
+    // Mechanical housing pedestal anchored to foreground ridge
+    ctx.fillStyle = THEME.stationConcrete;
+    ctx.beginPath();
+    ctx.roundRect(cx - 118, cy - 16, 236, 128, 10);
+    ctx.fill();
+
+    ctx.strokeStyle = THEME.stationSteel;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Top mounting plate & rivets
+    ctx.fillStyle = THEME.stationDeck;
+    ctx.fillRect(cx - 124, cy - 22, 248, 12);
+
+    // Drive cables connecting flanking pulleys to central sheave
+    ctx.strokeStyle = THEME.cableSteel;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 72, cy + 16);
+    ctx.lineTo(cx, cy - 36);
+    ctx.lineTo(cx + 72, cy + 16);
+    ctx.stroke();
+
+    // Connected interlocking drive gear (left-lower)
+    drawToothedGear(ctx, cx - 44, cy + 34, 24, 12, c.gearAngle, THEME.accentGold);
+
+    // Flanking guide pulley wheels
+    drawPulleyWheel(ctx, cx - 76, cy + 18, 14, c.pulleyAngle);
+    drawPulleyWheel(ctx, cx + 76, cy + 18, 14, -c.pulleyAngle);
+
+    // Central rotating mechanical sheave
+    drawMechanicalSheave(ctx, cx, cy + 10, 44, c.sheaveAngle, c.active);
+
+    // Visible water-meter indicator (right side of housing)
+    drawWaterMeter(ctx, cx + 96, cy - 6, 20, 74, c.waterLevel, c.waterPulse, c.active);
+
+    // Activity status indicator lamp
+    const lampColor = c.active ? THEME.accentCyan : THEME.textMuted;
+    ctx.fillStyle = lampColor;
+    ctx.globalAlpha = c.active ? 0.75 + 0.25 * Math.sin(c.waterPulse) : 0.35;
+    ctx.beginPath();
+    ctx.arc(cx - 96, cy + 4, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Mechanism label
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '600 9px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('CLEPSYDRA SHEAVE', cx, cy + 88);
+
+    ctx.restore();
+  }
+
+  function drawToothedGear(ctx, x, y, radius, teeth, angle, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    const step = (Math.PI * 2) / teeth;
+    for (let i = 0; i < teeth; i++) {
+      const a0 = i * step;
+      const a1 = a0 + step * 0.35;
+      const a2 = a0 + step * 0.5;
+      const a3 = a0 + step * 0.85;
+      const rIn = radius - 4;
+      const rOut = radius + 3;
+      if (i === 0) {
+        ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+      } else {
+        ctx.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+      }
+      ctx.lineTo(Math.cos(a1) * rOut, Math.sin(a1) * rOut);
+      ctx.lineTo(Math.cos(a2) * rOut, Math.sin(a2) * rOut);
+      ctx.lineTo(Math.cos(a3) * rIn, Math.sin(a3) * rIn);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner hub
+    ctx.fillStyle = THEME.stationDeck;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawPulleyWheel(ctx, x, y, radius, angle) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    ctx.fillStyle = THEME.stationSteel;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = THEME.cableHighlight;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-radius + 3, 0);
+    ctx.lineTo(radius - 3, 0);
+    ctx.moveTo(0, -radius + 3);
+    ctx.lineTo(0, radius - 3);
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.stationDeck;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawMechanicalSheave(ctx, x, y, radius, angle, active) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    // Outer grooved rim
+    ctx.strokeStyle = active ? THEME.cableHighlight : THEME.cableSteel;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner brass ring
+    ctx.strokeStyle = THEME.accentGold;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 7, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 6 spokes
+    ctx.strokeStyle = THEME.stationSteel;
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * (radius - 7), Math.sin(a) * (radius - 7));
+      ctx.stroke();
+    }
+
+    // Center hub
+    ctx.fillStyle = THEME.stationDeck;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = THEME.accentGold;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawWaterMeter(ctx, x, y, width, height, level, pulse, active) {
+    ctx.save();
+
+    // Glass cylinder background
+    ctx.fillStyle = 'rgba(11, 21, 32, 0.85)';
+    ctx.strokeStyle = THEME.cableHighlight;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, height, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Water fill
+    const clamped = Math.max(0, Math.min(1, level));
+    const fillH = Math.max(0, (height - 6) * clamped);
+    const fillY = y + height - 3 - fillH;
+
+    if (fillH > 0) {
+      ctx.fillStyle = THEME.accentCyan;
+      ctx.globalAlpha = active ? 0.78 + 0.12 * Math.sin(pulse) : 0.55;
+      ctx.beginPath();
+      ctx.roundRect(x + 3, fillY, width - 6, fillH, 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Meniscus highlight
+      ctx.fillStyle = '#e0f7ff';
+      ctx.fillRect(x + 3, fillY, width - 6, 2);
+    }
+
+    // Graduated tick marks
+    ctx.strokeStyle = THEME.textMuted;
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 4; i++) {
+      const ty = y + (height / 5) * i;
+      ctx.beginPath();
+      ctx.moveTo(x + 2, ty);
+      ctx.lineTo(x + 7, ty);
+      ctx.stroke();
     }
 
     ctx.restore();
