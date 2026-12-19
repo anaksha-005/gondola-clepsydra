@@ -37,6 +37,7 @@
   const GAME_STATES = Object.freeze({
     BOOT: 'BOOT',
     TITLE: 'TITLE',
+    INSTRUCTIONS: 'INSTRUCTIONS',
     PLAYING: 'PLAYING',
     PAUSED: 'PAUSED',
     VICTORY: 'VICTORY',
@@ -319,7 +320,7 @@
       return;
     }
     if (event.code === 'Space' || event.code === 'Enter') {
-      if (app.state === GAME_STATES.TITLE) {
+      if (app.state === GAME_STATES.TITLE || app.state === GAME_STATES.INSTRUCTIONS) {
         event.preventDefault();
         startLevel(1);
       } else if (app.state === GAME_STATES.GAME_OVER) {
@@ -329,8 +330,12 @@
         event.preventDefault();
         setState(GAME_STATES.PLAYING);
       }
+    } else if (event.code === 'KeyI' && app.state === GAME_STATES.TITLE) {
+      setState(GAME_STATES.INSTRUCTIONS);
     } else if (event.code === 'Escape' || event.code === 'KeyP') {
-      if (app.state === GAME_STATES.PLAYING) {
+      if (app.state === GAME_STATES.INSTRUCTIONS) {
+        setState(GAME_STATES.TITLE);
+      } else if (app.state === GAME_STATES.PLAYING) {
         setState(GAME_STATES.PAUSED);
       } else if (app.state === GAME_STATES.PAUSED) {
         setState(GAME_STATES.PLAYING);
@@ -354,14 +359,31 @@
 
   function handlePointerDown(event) {
     unlockAudio();
-    if (app.state === GAME_STATES.TITLE) {
-      startLevel(1);
-      return;
-    }
-
     const rect = app.canvas.getBoundingClientRect();
     const lx = (event.clientX - rect.left - app.viewport.offsetX) / app.viewport.scale;
     const ly = (event.clientY - rect.top - app.viewport.offsetY) / app.viewport.scale;
+
+    if (app.state === GAME_STATES.TITLE) {
+      const playBtn = { x: LOGICAL_WIDTH * 0.5 - 150, y: 315, w: 135, h: 38 };
+      const instBtn = { x: LOGICAL_WIDTH * 0.5 + 15, y: 315, w: 135, h: 38 };
+      if (lx >= playBtn.x && lx <= playBtn.x + playBtn.w && ly >= playBtn.y && ly <= playBtn.y + playBtn.h) {
+        startLevel(1);
+      } else if (lx >= instBtn.x && lx <= instBtn.x + instBtn.w && ly >= instBtn.y && ly <= instBtn.y + instBtn.h) {
+        setState(GAME_STATES.INSTRUCTIONS);
+      }
+      return;
+    }
+
+    if (app.state === GAME_STATES.INSTRUCTIONS) {
+      const backBtn = { x: LOGICAL_WIDTH * 0.5 - 150, y: 552, w: 130, h: 38 };
+      const playBtn = { x: LOGICAL_WIDTH * 0.5 + 20, y: 552, w: 130, h: 38 };
+      if (lx >= backBtn.x && lx <= backBtn.x + backBtn.w && ly >= backBtn.y && ly <= backBtn.y + backBtn.h) {
+        setState(GAME_STATES.TITLE);
+      } else if (lx >= playBtn.x && lx <= playBtn.x + playBtn.w && ly >= playBtn.y && ly <= playBtn.y + playBtn.h) {
+        startLevel(1);
+      }
+      return;
+    }
 
     if (app.state === GAME_STATES.VICTORY) {
       // Explicit button hitboxes prevent accidental transitions
@@ -1779,6 +1801,8 @@
   function renderStateOverlay(ctx) {
     if (app.state === GAME_STATES.TITLE) {
       renderTitleScreen(ctx);
+    } else if (app.state === GAME_STATES.INSTRUCTIONS) {
+      renderInstructionsScreen(ctx);
     } else if (app.state === GAME_STATES.PLAYING) {
       renderLevelHud(ctx);
     } else if (app.state === GAME_STATES.PAUSED) {
@@ -1827,12 +1851,131 @@
       cardY + 136
     );
 
-    // Prompt
-    const pulse = 0.65 + 0.35 * Math.sin(app.time * 3);
-    ctx.fillStyle = THEME.accentCyan;
-    ctx.globalAlpha = pulse;
-    ctx.font = '600 15px "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('CLICK OR PRESS SPACE TO ENTER', LOGICAL_WIDTH * 0.5, cardY + 190);
+    // Play & Instructions buttons (match hitboxes in handlePointerDown)
+    const playBtn = { x: LOGICAL_WIDTH * 0.5 - 150, y: 315, w: 135, h: 38 };
+    const instBtn = { x: LOGICAL_WIDTH * 0.5 + 15, y: 315, w: 135, h: 38 };
+
+    ctx.fillStyle = 'rgba(94, 234, 212, 0.22)';
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(playBtn.x, playBtn.y, playBtn.w, playBtn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#5eead4';
+    ctx.font = '700 14px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('PLAY', playBtn.x + playBtn.w * 0.5, playBtn.y + 24);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.strokeStyle = THEME.panelBorder;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(instBtn.x, instBtn.y, instBtn.w, instBtn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.textPrimary;
+    ctx.font = '600 13px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('INSTRUCTIONS', instBtn.x + instBtn.w * 0.5, instBtn.y + 24);
+
+    ctx.restore();
+  }
+
+  function renderInstructionsScreen(ctx) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(11, 21, 32, 0.72)';
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    const panelW = 760;
+    const panelH = 510;
+    const panelX = (LOGICAL_WIDTH - panelW) * 0.5;
+    const panelY = 100;
+
+    ctx.fillStyle = THEME.panelBg;
+    ctx.strokeStyle = THEME.panelBorder;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(panelX, panelY, panelW, panelH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Header
+    ctx.fillStyle = THEME.accentGold;
+    ctx.font = '700 12px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('HOW TO PLAY', LOGICAL_WIDTH * 0.5, panelY + 34);
+
+    ctx.fillStyle = THEME.textPrimary;
+    ctx.font = '700 26px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('G1500: Gondola Clepsydra', LOGICAL_WIDTH * 0.5, panelY + 66);
+
+    const leftX = panelX + 36;
+    ctx.textAlign = 'left';
+
+    const sections = [
+      {
+        title: '1. OBJECTIVE',
+        body: 'Fill both target vessels (V1 & V2) to their dashed target lines, then open both gates.',
+      },
+      {
+        title: '2. WATER-DRIP & TARGET MATCHING',
+        body: 'Level 1: Click a vessel to route the siphon. Level 2: Press [Q]/[E] or click SIPHON ON/OFF to pause/resume each lane.',
+      },
+      {
+        title: '3. GATE OPERATION',
+        body: 'Press [1]/[2], [G], or click GATE 1 / GATE 2 when a vessel matches its target. 3 mistimed attempts = Game Over.',
+      },
+      {
+        title: '4. LEVEL 2 HAZARDS: RISING WATER & CROSSWIND',
+        body: 'Every 10s the waterline rises and submerges lower gate levers (upper siphons stay active). Crosswind sways both lanes.',
+      },
+      {
+        title: '5. CONTROLS',
+        body: 'Mouse: Click Vessel / Siphon / Gate   |   Keys: [Q]/[E] Siphons, [1]/[2]/[G] Gates, [P]/[Esc] Pause, [M] Sound',
+      },
+    ];
+
+    let y = panelY + 108;
+    for (const sec of sections) {
+      ctx.fillStyle = THEME.accentCyan;
+      ctx.font = '700 13px "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(sec.title, leftX, y);
+
+      ctx.fillStyle = THEME.textPrimary;
+      ctx.font = '400 13px "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(sec.body, leftX, y + 20);
+      y += 66;
+    }
+
+    // Back & Play buttons (match hitboxes in handlePointerDown)
+    const backBtn = { x: LOGICAL_WIDTH * 0.5 - 150, y: 552, w: 130, h: 38 };
+    const playBtn = { x: LOGICAL_WIDTH * 0.5 + 20, y: 552, w: 130, h: 38 };
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.strokeStyle = THEME.panelBorder;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(backBtn.x, backBtn.y, backBtn.w, backBtn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '600 13px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('BACK [ESC]', backBtn.x + backBtn.w * 0.5, backBtn.y + 24);
+
+    ctx.fillStyle = 'rgba(94, 234, 212, 0.22)';
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(playBtn.x, playBtn.y, playBtn.w, playBtn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#5eead4';
+    ctx.font = '700 13px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('PLAY LEVEL 1', playBtn.x + playBtn.w * 0.5, playBtn.y + 24);
 
     ctx.restore();
   }
