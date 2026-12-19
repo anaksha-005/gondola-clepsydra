@@ -11,6 +11,27 @@
   const MAX_DPR = 2;
   const MAX_DT = 0.05;
 
+  const LEVEL_CONFIGS = Object.freeze({
+    1: {
+      number: 1,
+      name: 'Level 1: Alpine Equilibrium',
+      objective: 'Match V1 (65%) & V2 (50%), then open both gates.',
+      dripRate: 1.1,
+      targets: [0.65, 0.5],
+      startingLevels: [0.2, 0.15],
+      maxMistakes: 3,
+    },
+    2: {
+      number: 2,
+      name: 'Level 2: Twin Currents',
+      objective: 'Match V1 (80%) & V2 (45%), then open both gates.',
+      dripRate: 1.65,
+      targets: [0.8, 0.45],
+      startingLevels: [0.15, 0.1],
+      maxMistakes: 3,
+    },
+  });
+
   const GAME_STATES = Object.freeze({
     BOOT: 'BOOT',
     TITLE: 'TITLE',
@@ -196,13 +217,12 @@
 
   function handleKeyDown(event) {
     if (event.code === 'Space' || event.code === 'Enter') {
-      if (
-        app.state === GAME_STATES.TITLE ||
-        app.state === GAME_STATES.VICTORY ||
-        app.state === GAME_STATES.GAME_OVER
-      ) {
+      if (app.state === GAME_STATES.TITLE) {
         event.preventDefault();
         startLevel(1);
+      } else if (app.state === GAME_STATES.GAME_OVER) {
+        event.preventDefault();
+        startLevel(app.level.number);
       } else if (app.state === GAME_STATES.PAUSED) {
         event.preventDefault();
         setState(GAME_STATES.PLAYING);
@@ -227,19 +247,44 @@
   }
 
   function handlePointerDown(event) {
-    if (
-      app.state === GAME_STATES.TITLE ||
-      app.state === GAME_STATES.VICTORY ||
-      app.state === GAME_STATES.GAME_OVER
-    ) {
+    if (app.state === GAME_STATES.TITLE) {
       startLevel(1);
       return;
     }
 
+    const rect = app.canvas.getBoundingClientRect();
+    const lx = (event.clientX - rect.left - app.viewport.offsetX) / app.viewport.scale;
+    const ly = (event.clientY - rect.top - app.viewport.offsetY) / app.viewport.scale;
+
+    if (app.state === GAME_STATES.VICTORY) {
+      // Explicit button hitboxes prevent accidental transitions
+      const nextBtn = { x: LOGICAL_WIDTH * 0.5 - 110, y: 390, w: 220, h: 42 };
+      const replayBtn = { x: LOGICAL_WIDTH * 0.5 - 80, y: 446, w: 160, h: 34 };
+      if (
+        lx >= nextBtn.x &&
+        lx <= nextBtn.x + nextBtn.w &&
+        ly >= nextBtn.y &&
+        ly <= nextBtn.y + nextBtn.h
+      ) {
+        const nextLevel = LEVEL_CONFIGS[app.level.number + 1] ? app.level.number + 1 : 1;
+        startLevel(nextLevel);
+      } else if (
+        lx >= replayBtn.x &&
+        lx <= replayBtn.x + replayBtn.w &&
+        ly >= replayBtn.y &&
+        ly <= replayBtn.y + replayBtn.h
+      ) {
+        startLevel(app.level.number);
+      }
+      return;
+    }
+
+    if (app.state === GAME_STATES.GAME_OVER) {
+      startLevel(app.level.number);
+      return;
+    }
+
     if (app.state === GAME_STATES.PLAYING) {
-      const rect = app.canvas.getBoundingClientRect();
-      const lx = (event.clientX - rect.left - app.viewport.offsetX) / app.viewport.scale;
-      const ly = (event.clientY - rect.top - app.viewport.offsetY) / app.viewport.scale;
 
       app.siphon.vessels.forEach((vessel, index) => {
         const halfW = vessel.width * 0.5 + 10;
@@ -266,16 +311,19 @@
   }
 
   function startLevel(levelNum) {
-    app.level.number = levelNum;
+    const cfg = LEVEL_CONFIGS[levelNum] || LEVEL_CONFIGS[1];
+    app.level.number = cfg.number;
+    app.level.name = cfg.name;
+    app.level.objective = cfg.objective;
+    app.level.maxMistakes = cfg.maxMistakes;
     app.level.elapsedTime = 0;
     app.level.mistakes = 0;
 
-    setDripRate(1.1);
-    setVesselTargets([0.65, 0.5]);
+    setDripRate(cfg.dripRate);
+    setVesselTargets(cfg.targets);
 
-    const startingLevels = [0.2, 0.15];
     app.siphon.vessels.forEach((vessel, idx) => {
-      vessel.level = startingLevels[idx] ?? 0.2;
+      vessel.level = cfg.startingLevels[idx] ?? 0.2;
       vessel.displayLevel = vessel.level;
       vessel.matched = false;
       vessel.ripple = 0;
@@ -1403,7 +1451,7 @@
     ctx.strokeStyle = THEME.panelBorder;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(24, 20, 430, 86, 10);
+    ctx.roundRect(24, 20, 455, 112, 10);
     ctx.fill();
     ctx.stroke();
 
@@ -1412,41 +1460,115 @@
     ctx.textAlign = 'left';
     ctx.fillText(app.level.name.toUpperCase(), 40, 44);
 
+    // Mistake pips (top-right of HUD)
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '600 11px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('MISTAKES', 410, 43);
+    for (let i = 0; i < app.level.maxMistakes; i++) {
+      const px = 426 + i * 16;
+      const py = 39;
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      if (i < app.level.mistakes) {
+        ctx.fillStyle = '#f87171';
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = THEME.textMuted;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+
+    // Objective & remaining checklist
+    ctx.textAlign = 'left';
     ctx.fillStyle = THEME.textPrimary;
     ctx.font = '500 13px "Segoe UI", Roboto, sans-serif';
     ctx.fillText(`Objective: ${app.level.objective}`, 40, 66);
 
+    const v1Matched = app.siphon.vessels[0]?.matched;
+    const v2Matched = app.siphon.vessels[1]?.matched;
+    const openGates = app.gates.filter((g) => g.isOpen).length;
+
+    ctx.font = '600 12px "Segoe UI", Roboto, sans-serif';
+    ctx.fillStyle = v1Matched ? '#5eead4' : THEME.textMuted;
+    ctx.fillText(`${v1Matched ? '✓' : '○'} V1 Target`, 40, 90);
+
+    ctx.fillStyle = v2Matched ? '#5eead4' : THEME.textMuted;
+    ctx.fillText(`${v2Matched ? '✓' : '○'} V2 Target`, 145, 90);
+
+    ctx.fillStyle = openGates === app.gates.length ? '#5eead4' : THEME.accentGold;
+    ctx.fillText(`Gates: ${openGates}/${app.gates.length}`, 255, 90);
+
     ctx.fillStyle = THEME.textMuted;
-    ctx.font = '400 12px "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(
-      `Click vessel to route  |  [1]/[2] or Click GATE  |  Mistakes: ${app.level.mistakes}/${app.level.maxMistakes}`,
-      40,
-      88
-    );
+    ctx.font = '400 11px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('Click vessel to route  |  [1]/[2] or Click GATE to open', 40, 114);
     ctx.restore();
   }
 
   function renderVictoryOverlay(ctx) {
     ctx.save();
-    ctx.fillStyle = 'rgba(11, 21, 32, 0.62)';
+    ctx.fillStyle = 'rgba(11, 21, 32, 0.68)';
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
+    // Completion panel
+    const panelW = 460;
+    const panelH = 260;
+    const panelX = (LOGICAL_WIDTH - panelW) * 0.5;
+    const panelY = 235;
+
+    ctx.fillStyle = THEME.panelBg;
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(panelX, panelY, panelW, panelH, 14);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.fillStyle = '#5eead4';
-    ctx.font = '700 36px "Segoe UI", Roboto, sans-serif';
+    ctx.font = '700 30px "Segoe UI", Roboto, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('LEVEL 1 COMPLETE!', LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.43);
+    ctx.fillText(`LEVEL ${app.level.number} COMPLETE!`, LOGICAL_WIDTH * 0.5, panelY + 56);
 
     ctx.fillStyle = THEME.textPrimary;
-    ctx.font = '500 16px "Segoe UI", Roboto, sans-serif';
+    ctx.font = '500 15px "Segoe UI", Roboto, sans-serif';
     ctx.fillText(
-      `Equilibrium achieved in ${app.level.elapsedTime.toFixed(1)}s  (${app.level.mistakes} mistakes)`,
+      `Time: ${app.level.elapsedTime.toFixed(1)}s   |   Mistakes: ${app.level.mistakes}/${app.level.maxMistakes}`,
       LOGICAL_WIDTH * 0.5,
-      LOGICAL_HEIGHT * 0.5
+      panelY + 96
     );
 
-    ctx.fillStyle = THEME.accentCyan;
-    ctx.font = '600 15px "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('CLICK OR PRESS SPACE TO PLAY AGAIN', LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.57);
+    // Proceed to Level 2 button (matches hitbox in handlePointerDown)
+    const hasNext = Boolean(LEVEL_CONFIGS[app.level.number + 1]);
+    const nextLabel = hasNext ? `PROCEED TO LEVEL ${app.level.number + 1}` : 'PLAY LEVEL 1 AGAIN';
+    const nextBtn = { x: LOGICAL_WIDTH * 0.5 - 110, y: 390, w: 220, h: 42 };
+
+    ctx.fillStyle = 'rgba(94, 234, 212, 0.22)';
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(nextBtn.x, nextBtn.y, nextBtn.w, nextBtn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#5eead4';
+    ctx.font = '700 14px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(nextLabel, LOGICAL_WIDTH * 0.5, nextBtn.y + 26);
+
+    // Replay button
+    const replayBtn = { x: LOGICAL_WIDTH * 0.5 - 80, y: 446, w: 160, h: 34 };
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.strokeStyle = THEME.panelBorder;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(replayBtn.x, replayBtn.y, replayBtn.w, replayBtn.h, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.textMuted;
+    ctx.font = '600 12px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(`REPLAY LEVEL ${app.level.number}`, LOGICAL_WIDTH * 0.5, replayBtn.y + 21);
+
     ctx.restore();
   }
 
