@@ -38,6 +38,71 @@
     },
   });
 
+  const FAR_MOUNTAIN_POINTS = [
+    [0, 455],
+    [150, 330],
+    [295, 405],
+    [490, 235],
+    [670, 370],
+    [860, 265],
+    [1045, 185],
+    [1280, 320],
+  ];
+  const MID_MOUNTAIN_POINTS = [
+    [0, 535],
+    [185, 435],
+    [375, 495],
+    [595, 395],
+    [790, 475],
+    [1015, 340],
+    [1280, 415],
+  ];
+  const NEAR_MOUNTAIN_POINTS = [
+    [0, 615],
+    [230, 565],
+    [490, 635],
+    [770, 585],
+    [1020, 535],
+    [1280, 585],
+  ];
+  const STAR_POSITIONS = [
+    [110, 58, 1.3],
+    [240, 92, 1.0],
+    [380, 44, 1.5],
+    [530, 76, 1.1],
+    [690, 38, 1.4],
+    [830, 68, 1.0],
+    [1150, 52, 1.2],
+    [1220, 95, 1.1],
+  ];
+  const TRAMWAY_STATIONS = Object.freeze({
+    valley: Object.freeze({ x: 120, y: 495 }),
+    pylon: Object.freeze({ x: 710, y: 345 }),
+    summit: Object.freeze({ x: 1165, y: 225 }),
+  });
+  const INSTRUCTION_SECTIONS = [
+    {
+      title: '1. OBJECTIVE',
+      body: 'Fill both target vessels (V1 & V2) to their dashed target lines, then open both gates.',
+    },
+    {
+      title: '2. WATER-DRIP & TARGET MATCHING',
+      body: 'Level 1: Click a vessel to route the siphon. Level 2: Press [Q]/[E] or click SIPHON ON/OFF to pause/resume each lane.',
+    },
+    {
+      title: '3. GATE OPERATION',
+      body: 'Press [1]/[2], [G], or click GATE 1 / GATE 2 when a vessel matches its target. 3 mistimed attempts = Game Over.',
+    },
+    {
+      title: '4. LEVEL 2 HAZARDS: RISING WATER & CROSSWIND',
+      body: 'Every 10s the waterline rises and submerges lower gate levers (upper siphons stay active). Crosswind sways both lanes.',
+    },
+    {
+      title: '5. CONTROLS',
+      body: 'Mouse: Click Vessel / Siphon / Gate   |   Keys: [Q]/[E] Siphons, [1]/[2]/[G] Gates, [P]/[Esc] Pause, [M] Sound',
+    },
+  ];
+
   const GAME_STATES = Object.freeze({
     BOOT: 'BOOT',
     TITLE: 'TITLE',
@@ -994,20 +1059,7 @@
     ctx.fillRect(620, 0, 660, 500);
 
     // Far mountain range with sunlit & shadow facets
-    drawMountainLayer(
-      ctx,
-      [
-        [0, 455],
-        [150, 330],
-        [295, 405],
-        [490, 235],
-        [670, 370],
-        [860, 265],
-        [1045, 185],
-        [1280, 320],
-      ],
-      THEME.mountainFar
-    );
+    drawMountainLayer(ctx, FAR_MOUNTAIN_POINTS, THEME.mountainFar);
 
     // Snow caps on far peaks
     drawSnowFacet(ctx, 490, 235, 95, 62);
@@ -1018,19 +1070,7 @@
     renderMistBand(ctx, 390, 55, 0.09);
 
     // Mid-ground rocky ridge
-    drawMountainLayer(
-      ctx,
-      [
-        [0, 535],
-        [185, 435],
-        [375, 495],
-        [595, 395],
-        [790, 475],
-        [1015, 340],
-        [1280, 415],
-      ],
-      THEME.mountainMid
-    );
+    drawMountainLayer(ctx, MID_MOUNTAIN_POINTS, THEME.mountainMid);
     drawSnowFacet(ctx, 595, 395, 56, 34, 0.45);
     drawSnowFacet(ctx, 1015, 340, 74, 42, 0.55);
 
@@ -1041,34 +1081,13 @@
     renderPineRidge(ctx, 575, 34);
 
     // Foreground valley cliffs
-    drawMountainLayer(
-      ctx,
-      [
-        [0, 615],
-        [230, 565],
-        [490, 635],
-        [770, 585],
-        [1020, 535],
-        [1280, 585],
-      ],
-      THEME.mountainNear
-    );
+    drawMountainLayer(ctx, NEAR_MOUNTAIN_POINTS, THEME.mountainNear);
   }
 
   function renderStars(ctx) {
     ctx.save();
     ctx.fillStyle = '#dce9f2';
-    const stars = [
-      [110, 58, 1.3],
-      [240, 92, 1.0],
-      [380, 44, 1.5],
-      [530, 76, 1.1],
-      [690, 38, 1.4],
-      [830, 68, 1.0],
-      [1150, 52, 1.2],
-      [1220, 95, 1.1],
-    ];
-    for (const [x, y, r] of stars) {
+    for (const [x, y, r] of STAR_POSITIONS) {
       ctx.globalAlpha = 0.28 + 0.18 * Math.sin(app.time * 1.4 + x);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -1147,9 +1166,7 @@
 
   function renderTramwaySpan(ctx) {
     // Span geometry: Valley Station -> Support Pylon -> Summit Station
-    const valley = { x: 120, y: 495 };
-    const pylon = { x: 710, y: 345 };
-    const summit = { x: 1165, y: 225 };
+    const { valley, pylon, summit } = TRAMWAY_STATIONS;
 
     // Mechanical platforms & support tower
     drawMechanicalStation(ctx, valley.x, valley.y, 'VALLEY', 1);
@@ -2036,31 +2053,8 @@
     const leftX = panelX + 36;
     ctx.textAlign = 'left';
 
-    const sections = [
-      {
-        title: '1. OBJECTIVE',
-        body: 'Fill both target vessels (V1 & V2) to their dashed target lines, then open both gates.',
-      },
-      {
-        title: '2. WATER-DRIP & TARGET MATCHING',
-        body: 'Level 1: Click a vessel to route the siphon. Level 2: Press [Q]/[E] or click SIPHON ON/OFF to pause/resume each lane.',
-      },
-      {
-        title: '3. GATE OPERATION',
-        body: 'Press [1]/[2], [G], or click GATE 1 / GATE 2 when a vessel matches its target. 3 mistimed attempts = Game Over.',
-      },
-      {
-        title: '4. LEVEL 2 HAZARDS: RISING WATER & CROSSWIND',
-        body: 'Every 10s the waterline rises and submerges lower gate levers (upper siphons stay active). Crosswind sways both lanes.',
-      },
-      {
-        title: '5. CONTROLS',
-        body: 'Mouse: Click Vessel / Siphon / Gate   |   Keys: [Q]/[E] Siphons, [1]/[2]/[G] Gates, [P]/[Esc] Pause, [M] Sound',
-      },
-    ];
-
     let y = panelY + 108;
-    for (const sec of sections) {
+    for (const sec of INSTRUCTION_SECTIONS) {
       ctx.fillStyle = THEME.accentCyan;
       ctx.font = '700 13px "Segoe UI", Roboto, sans-serif';
       ctx.fillText(sec.title, leftX, y);
@@ -2169,7 +2163,10 @@
     }
 
     // Row 3: Remaining objectives, Live Score & Bonus callout
-    const openGates = app.gates.filter((g) => g.isOpen).length;
+    let openGates = 0;
+    for (const gate of app.gates) {
+      if (gate.isOpen) openGates += 1;
+    }
     ctx.fillStyle = openGates === app.gates.length ? '#5eead4' : THEME.accentGold;
     ctx.fillText(`Gates: ${openGates}/${app.gates.length}`, cardX + 16, cardY + 78);
 
