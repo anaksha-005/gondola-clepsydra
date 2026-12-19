@@ -83,6 +83,17 @@
       waterPulse: 0,
       gateOpen: false,
     },
+    siphon: {
+      dripRate: 1.5, // drops per second (adjustable for timing puzzles)
+      dripAccumulator: 0,
+      flowPhase: 0,
+      activeOutlet: 0,
+      drops: [],
+      vessels: [
+        { x: 470, y: 610, width: 34, height: 52, level: 0.28, ripple: 0 },
+        { x: 810, y: 610, width: 34, height: 52, level: 0.22, ripple: 0 },
+      ],
+    },
   };
 
   /* -------------------------------------------------------------------------- */
@@ -195,6 +206,58 @@
     }
 
     updateClepsydra(dt);
+    updateSiphon(dt);
+  }
+
+  function setDripRate(rate) {
+    app.siphon.dripRate = Math.max(0.25, Math.min(6.0, rate));
+  }
+
+  function updateSiphon(dt) {
+    const s = app.siphon;
+    const c = app.clepsydra;
+
+    if (c.active) {
+      s.flowPhase = (s.flowPhase + dt * (1.4 + s.dripRate * 0.75)) % 1;
+      s.dripAccumulator += dt * s.dripRate;
+
+      if (s.dripAccumulator >= 1) {
+        s.dripAccumulator -= 1;
+        const targetIndex = s.activeOutlet;
+        const vessel = s.vessels[targetIndex];
+        s.drops.push({
+          x: vessel.x,
+          y: vessel.y - 26,
+          vy: 35,
+          radius: 3.2,
+          targetIndex,
+        });
+        s.activeOutlet = (s.activeOutlet + 1) % s.vessels.length;
+      }
+    }
+
+    // Update falling droplets
+    for (let i = s.drops.length - 1; i >= 0; i--) {
+      const drop = s.drops[i];
+      drop.vy += 420 * dt;
+      drop.y += drop.vy * dt;
+
+      const vessel = s.vessels[drop.targetIndex];
+      const surfaceY = vessel.y + vessel.height - 4 - (vessel.height - 8) * vessel.level;
+
+      if (drop.y >= surfaceY) {
+        vessel.level = vessel.level >= 0.94 ? 0.15 : vessel.level + 0.035;
+        vessel.ripple = 1;
+        s.drops.splice(i, 1);
+      }
+    }
+
+    // Decay vessel surface ripples
+    for (const vessel of s.vessels) {
+      if (vessel.ripple > 0) {
+        vessel.ripple = Math.max(0, vessel.ripple - dt * 2.4);
+      }
+    }
   }
 
   function updateClepsydra(dt) {
@@ -244,6 +307,7 @@
     renderMountainBackdrop(ctx);
     renderTramwaySpan(ctx);
     renderClepsydraMechanism(ctx);
+    renderSiphonSystem(ctx);
     renderStateOverlay(ctx);
 
     ctx.restore();
@@ -863,6 +927,118 @@
       ctx.moveTo(x + 2, ty);
       ctx.lineTo(x + 7, ty);
       ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Water-Drip Siphon System                                                  */
+  /* -------------------------------------------------------------------------- */
+
+  function renderSiphonSystem(ctx) {
+    const c = app.clepsydra;
+    const s = app.siphon;
+    const sourceX = c.x + 96;
+    const sourceY = c.y + 52;
+
+    // Draw siphon tubes from clepsydra reservoir to each target vessel nozzle
+    for (const vessel of s.vessels) {
+      drawSiphonTube(ctx, sourceX, sourceY, vessel.x, vessel.y - 28, s.flowPhase, c.active);
+      drawTargetVessel(ctx, vessel);
+    }
+
+    // Draw falling water droplets
+    ctx.save();
+    for (const drop of s.drops) {
+      ctx.fillStyle = THEME.accentCyan;
+      ctx.beginPath();
+      ctx.arc(drop.x, drop.y, drop.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#e0f7ff';
+      ctx.beginPath();
+      ctx.arc(drop.x - 1, drop.y - 1, drop.radius * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawSiphonTube(ctx, x1, y1, x2, y2, flowPhase, active) {
+    const ctrlX = (x1 + x2) * 0.5;
+    const ctrlY = Math.min(y1, y2) - 24;
+
+    ctx.save();
+
+    // Outer brass/glass tube
+    ctx.strokeStyle = THEME.stationSteel;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, x2, y2);
+    ctx.stroke();
+
+    // Inner water flow highlight
+    ctx.strokeStyle = active ? THEME.accentCyan : THEME.cableSteel;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 10]);
+    ctx.lineDashOffset = -flowPhase * 18;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Brass nozzle tip
+    ctx.fillStyle = THEME.accentGold;
+    ctx.fillRect(x2 - 3, y2 - 2, 6, 6);
+
+    ctx.restore();
+  }
+
+  function drawTargetVessel(ctx, vessel) {
+    const { x, y, width, height, level, ripple } = vessel;
+    const left = x - width * 0.5;
+
+    ctx.save();
+
+    // Vessel glass body
+    ctx.fillStyle = 'rgba(11, 21, 32, 0.82)';
+    ctx.strokeStyle = THEME.cableHighlight;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(left, y, width, height, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Water fill
+    const clamped = Math.max(0, Math.min(1, level));
+    const fillH = Math.max(0, (height - 8) * clamped);
+    const fillY = y + height - 4 - fillH;
+
+    if (fillH > 0) {
+      ctx.fillStyle = THEME.accentCyan;
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath();
+      ctx.roundRect(left + 3, fillY, width - 6, fillH, 3);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Meniscus highlight
+      ctx.fillStyle = '#e0f7ff';
+      ctx.fillRect(left + 3, fillY, width - 6, 2);
+
+      // Surface impact ripple
+      if (ripple > 0) {
+        ctx.strokeStyle = '#e0f7ff';
+        ctx.globalAlpha = ripple * 0.8;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(x, fillY + 1, (width * 0.36) * (1 - ripple * 0.4), 2.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
     }
 
     ctx.restore();
