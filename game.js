@@ -190,6 +190,12 @@
       lastBonusTimer: 0,
       lastBonusColor: '#5eead4',
     },
+    audio: {
+      enabled: true,
+      ctx: null,
+      tickAccum: 0,
+    },
+    splashes: [],
   };
 
   /* -------------------------------------------------------------------------- */
@@ -241,7 +247,77 @@
     app.canvas.addEventListener('pointerdown', handlePointerDown);
   }
 
+  function unlockAudio() {
+    if (!app.audio.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        app.audio.ctx = new AudioCtx();
+      }
+    }
+    if (app.audio.ctx && app.audio.ctx.state === 'suspended') {
+      app.audio.ctx.resume().catch(() => {});
+    }
+  }
+
+  function toggleSound() {
+    app.audio.enabled = !app.audio.enabled;
+  }
+
+  function playTone(freqStart, freqEnd, duration, gainVal, type = 'sine', delay = 0) {
+    if (!app.audio.enabled || !app.audio.ctx || app.audio.ctx.state !== 'running') return;
+    const ctx = app.audio.ctx;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, now);
+    if (freqEnd !== freqStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+    }
+
+    gain.gain.setValueAtTime(gainVal, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  function playDripSound() {
+    playTone(880, 520, 0.06, 0.035, 'sine');
+  }
+
+  function playTickSound() {
+    playTone(220, 180, 0.025, 0.015, 'triangle');
+  }
+
+  function playTargetMatchSound() {
+    playTone(784, 784, 0.12, 0.05, 'sine');
+  }
+
+  function playGateOpenSound() {
+    playTone(523, 523, 0.09, 0.06, 'sine', 0);
+    playTone(659, 659, 0.13, 0.06, 'sine', 0.07);
+  }
+
+  function playErrorSound() {
+    playTone(165, 115, 0.18, 0.06, 'sawtooth');
+  }
+
+  function playVictorySound() {
+    playTone(523, 523, 0.1, 0.06, 'sine', 0);
+    playTone(659, 659, 0.1, 0.06, 'sine', 0.09);
+    playTone(784, 784, 0.2, 0.07, 'sine', 0.18);
+  }
+
   function handleKeyDown(event) {
+    unlockAudio();
+    if (event.code === 'KeyM') {
+      toggleSound();
+      return;
+    }
     if (event.code === 'Space' || event.code === 'Enter') {
       if (app.state === GAME_STATES.TITLE) {
         event.preventDefault();
@@ -277,6 +353,7 @@
   }
 
   function handlePointerDown(event) {
+    unlockAudio();
     if (app.state === GAME_STATES.TITLE) {
       startLevel(1);
       return;
@@ -315,6 +392,10 @@
     }
 
     if (app.state === GAME_STATES.PLAYING) {
+      if (lx >= 24 && lx <= 120 && ly >= 152 && ly <= 174) {
+        toggleSound();
+        return;
+      }
 
       app.siphon.vessels.forEach((vessel, index) => {
         const halfW = vessel.width * 0.5 + 10;
@@ -490,6 +571,7 @@
       gate.feedbackType = 'error';
       gate.feedbackTimer = 1.2;
       gate.feedbackText = 'SUBMERGED!';
+      playErrorSound();
       return;
     }
 
@@ -505,6 +587,7 @@
       gate.feedbackType = 'success';
       gate.feedbackTimer = 1.6;
       gate.feedbackText = 'GATE OPEN!';
+      playGateOpenSound();
 
       const basePts = 100 * app.level.number;
       const isPrecise = Math.abs(vessel.level - vessel.targetLevel) <= 0.015;
@@ -518,6 +601,7 @@
       gate.feedbackType = 'error';
       gate.feedbackTimer = 1.4;
       gate.feedbackText = 'NOT AT TARGET!';
+      playErrorSound();
       if (app.state === GAME_STATES.PLAYING) {
         app.level.mistakes += 1;
         addScore(-50, '-50 MISTAKE');
@@ -556,6 +640,7 @@
           clearPts + noMistakeBonus,
           noMistakeBonus > 0 ? `+${clearPts + noMistakeBonus} PERFECT!` : `+${clearPts} CLEAR`
         );
+        playVictorySound();
         setState(GAME_STATES.VICTORY);
       } else if (app.level.mistakes >= app.level.maxMistakes) {
         setState(GAME_STATES.GAME_OVER);
@@ -631,15 +716,45 @@
       if (drop.y >= surfaceY) {
         vessel.level = vessel.level >= 0.94 ? 0.15 : vessel.level + 0.035;
         vessel.ripple = 1;
+        if (app.state === GAME_STATES.PLAYING) {
+          playDripSound();
+        }
+        // Spawn lightweight water splash particles
+        for (let p = 0; p < 3; p++) {
+          app.splashes.push({
+            x: drop.x + (p - 1) * 3,
+            y: surfaceY,
+            vx: (p - 1) * 28 + (Math.random() - 0.5) * 12,
+            vy: -38 - Math.random() * 20,
+            life: 0.35,
+            maxLife: 0.35,
+          });
+        }
         s.drops.splice(i, 1);
+      }
+    }
+
+    // Update splash particles
+    for (let i = app.splashes.length - 1; i >= 0; i--) {
+      const sp = app.splashes[i];
+      sp.vy += 180 * dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.life -= dt;
+      if (sp.life <= 0) {
+        app.splashes.splice(i, 1);
       }
     }
 
     // Smoothly animate displayLevel, decay ripples, and sync gate-matching state
     let allMatched = true;
     for (const vessel of s.vessels) {
+      const wasMatched = vessel.matched;
       vessel.displayLevel += (vessel.level - vessel.displayLevel) * Math.min(1, dt * 8);
       vessel.matched = Math.abs(vessel.level - vessel.targetLevel) <= s.targetTolerance;
+      if (!wasMatched && vessel.matched && app.state === GAME_STATES.PLAYING) {
+        playTargetMatchSound();
+      }
       if (!vessel.matched) {
         allMatched = false;
       }
@@ -673,6 +788,14 @@
     c.gearAngle = (c.gearAngle - c.angularVelocity * 1.6 * dt) % (Math.PI * 2);
     c.pulleyAngle = (c.pulleyAngle + c.angularVelocity * 2.2 * dt) % (Math.PI * 2);
     c.waterPulse += dt * (c.active ? 2.8 : 0.6);
+
+    if (app.state === GAME_STATES.PLAYING && c.active) {
+      app.audio.tickAccum += Math.abs(c.angularVelocity) * dt;
+      if (app.audio.tickAccum >= 0.78) {
+        app.audio.tickAccum -= 0.78;
+        playTickSound();
+      }
+    }
   }
 
   /* -------------------------------------------------------------------------- */
@@ -1388,6 +1511,16 @@
       ctx.arc(drop.x - 1, drop.y - 1, drop.radius * 0.35, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Draw lightweight water splash particles
+    for (const sp of app.splashes) {
+      ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+      ctx.fillStyle = '#e0f7ff';
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
     ctx.restore();
   }
 
@@ -1797,6 +1930,22 @@
         : 'Click vessel to route  |  [1]/[2] or Click GATE to open  |  [P] Pause';
     ctx.fillText(hint, cardX + 16, cardY + 108);
 
+    ctx.restore();
+
+    // Sound toggle pill (top-left below HUD)
+    ctx.save();
+    ctx.fillStyle = THEME.panelBg;
+    ctx.strokeStyle = app.audio.enabled ? THEME.accentCyan : THEME.panelBorder;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(24, 152, 96, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = app.audio.enabled ? THEME.accentCyan : THEME.textMuted;
+    ctx.font = '600 10px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`SFX: ${app.audio.enabled ? 'ON' : 'OFF'} [M]`, 72, 167);
     ctx.restore();
 
     if (app.level.number === 2) {
