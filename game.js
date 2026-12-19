@@ -135,6 +135,14 @@
         feedbackText: '',
       },
     ],
+    level: {
+      number: 1,
+      name: 'Level 1: Alpine Equilibrium',
+      objective: 'Match V1 (65%) & V2 (50%), then open both gates.',
+      elapsedTime: 0,
+      mistakes: 0,
+      maxMistakes: 3,
+    },
   };
 
   /* -------------------------------------------------------------------------- */
@@ -188,9 +196,13 @@
 
   function handleKeyDown(event) {
     if (event.code === 'Space' || event.code === 'Enter') {
-      if (app.state === GAME_STATES.TITLE) {
+      if (
+        app.state === GAME_STATES.TITLE ||
+        app.state === GAME_STATES.VICTORY ||
+        app.state === GAME_STATES.GAME_OVER
+      ) {
         event.preventDefault();
-        setState(GAME_STATES.PLAYING);
+        startLevel(1);
       } else if (app.state === GAME_STATES.PAUSED) {
         event.preventDefault();
         setState(GAME_STATES.PLAYING);
@@ -215,8 +227,12 @@
   }
 
   function handlePointerDown(event) {
-    if (app.state === GAME_STATES.TITLE) {
-      setState(GAME_STATES.PLAYING);
+    if (
+      app.state === GAME_STATES.TITLE ||
+      app.state === GAME_STATES.VICTORY ||
+      app.state === GAME_STATES.GAME_OVER
+    ) {
+      startLevel(1);
       return;
     }
 
@@ -249,6 +265,37 @@
     app.state = nextState;
   }
 
+  function startLevel(levelNum) {
+    app.level.number = levelNum;
+    app.level.elapsedTime = 0;
+    app.level.mistakes = 0;
+
+    setDripRate(1.1);
+    setVesselTargets([0.65, 0.5]);
+
+    const startingLevels = [0.2, 0.15];
+    app.siphon.vessels.forEach((vessel, idx) => {
+      vessel.level = startingLevels[idx] ?? 0.2;
+      vessel.displayLevel = vessel.level;
+      vessel.matched = false;
+      vessel.ripple = 0;
+    });
+    app.siphon.drops = [];
+    app.siphon.dripAccumulator = 0;
+    app.siphon.activeOutlet = 0;
+
+    for (const gate of app.gates) {
+      gate.isOpen = false;
+      gate.openProgress = 0;
+      gate.feedbackType = 'none';
+      gate.feedbackTimer = 0;
+      gate.feedbackText = '';
+    }
+    app.clepsydra.gateOpen = false;
+
+    setState(GAME_STATES.PLAYING);
+  }
+
   /* -------------------------------------------------------------------------- */
   /*  Main Loop                                                                 */
   /* -------------------------------------------------------------------------- */
@@ -270,6 +317,10 @@
     if (app.state === GAME_STATES.TITLE || app.state === GAME_STATES.PLAYING) {
       // Gentle ambient gondola oscillation along the span
       app.ambientT = 0.5 + 0.24 * Math.sin(app.time * 0.22);
+    }
+
+    if (app.state === GAME_STATES.PLAYING) {
+      app.level.elapsedTime += dt;
     }
 
     updateClepsydra(dt);
@@ -299,6 +350,9 @@
       gate.feedbackType = 'error';
       gate.feedbackTimer = 1.4;
       gate.feedbackText = 'NOT AT TARGET!';
+      if (app.state === GAME_STATES.PLAYING) {
+        app.level.mistakes += 1;
+      }
     }
   }
 
@@ -320,6 +374,14 @@
       }
     }
     app.clepsydra.gateOpen = allOpen;
+
+    if (app.state === GAME_STATES.PLAYING) {
+      if (allOpen) {
+        setState(GAME_STATES.VICTORY);
+      } else if (app.level.mistakes >= app.level.maxMistakes) {
+        setState(GAME_STATES.GAME_OVER);
+      }
+    }
   }
 
   function setDripRate(rate) {
@@ -1278,9 +1340,13 @@
     if (app.state === GAME_STATES.TITLE) {
       renderTitleScreen(ctx);
     } else if (app.state === GAME_STATES.PLAYING) {
-      renderPlayingPlaceholder(ctx);
+      renderLevelHud(ctx);
     } else if (app.state === GAME_STATES.PAUSED) {
       renderPausedOverlay(ctx);
+    } else if (app.state === GAME_STATES.VICTORY) {
+      renderVictoryOverlay(ctx);
+    } else if (app.state === GAME_STATES.GAME_OVER) {
+      renderGameOverOverlay(ctx);
     }
   }
 
@@ -1331,24 +1397,80 @@
     ctx.restore();
   }
 
-  function renderPlayingPlaceholder(ctx) {
+  function renderLevelHud(ctx) {
     ctx.save();
     ctx.fillStyle = THEME.panelBg;
     ctx.strokeStyle = THEME.panelBorder;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(28, 24, 340, 66, 10);
+    ctx.roundRect(24, 20, 430, 86, 10);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = THEME.textPrimary;
-    ctx.font = '600 15px "Segoe UI", Roboto, sans-serif';
+    ctx.fillStyle = THEME.accentGold;
+    ctx.font = '700 13px "Segoe UI", Roboto, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('STATE: PLAYING (FOUNDATION READY)', 46, 52);
+    ctx.fillText(app.level.name.toUpperCase(), 40, 44);
+
+    ctx.fillStyle = THEME.textPrimary;
+    ctx.font = '500 13px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(`Objective: ${app.level.objective}`, 40, 66);
 
     ctx.fillStyle = THEME.textMuted;
-    ctx.font = '400 13px "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('Press ESC or P to Pause  |  R for Title', 46, 74);
+    ctx.font = '400 12px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(
+      `Click vessel to route  |  [1]/[2] or Click GATE  |  Mistakes: ${app.level.mistakes}/${app.level.maxMistakes}`,
+      40,
+      88
+    );
+    ctx.restore();
+  }
+
+  function renderVictoryOverlay(ctx) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(11, 21, 32, 0.62)';
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    ctx.fillStyle = '#5eead4';
+    ctx.font = '700 36px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('LEVEL 1 COMPLETE!', LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.43);
+
+    ctx.fillStyle = THEME.textPrimary;
+    ctx.font = '500 16px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(
+      `Equilibrium achieved in ${app.level.elapsedTime.toFixed(1)}s  (${app.level.mistakes} mistakes)`,
+      LOGICAL_WIDTH * 0.5,
+      LOGICAL_HEIGHT * 0.5
+    );
+
+    ctx.fillStyle = THEME.accentCyan;
+    ctx.font = '600 15px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('CLICK OR PRESS SPACE TO PLAY AGAIN', LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.57);
+    ctx.restore();
+  }
+
+  function renderGameOverOverlay(ctx) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(11, 21, 32, 0.68)';
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    ctx.fillStyle = '#f87171';
+    ctx.font = '700 34px "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('TIMING MISMATCH', LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.43);
+
+    ctx.fillStyle = THEME.textPrimary;
+    ctx.font = '500 16px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(
+      'Too many mistimed gate attempts. Wait for each vessel to reach its target.',
+      LOGICAL_WIDTH * 0.5,
+      LOGICAL_HEIGHT * 0.5
+    );
+
+    ctx.fillStyle = THEME.accentGold;
+    ctx.font = '600 15px "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('CLICK OR PRESS SPACE TO RETRY LEVEL 1', LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.57);
     ctx.restore();
   }
 
