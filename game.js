@@ -117,6 +117,24 @@
       ],
       targetTolerance: 0.05,
     },
+    gates: [
+      {
+        id: 1,
+        isOpen: false,
+        openProgress: 0,
+        feedbackType: 'none',
+        feedbackTimer: 0,
+        feedbackText: '',
+      },
+      {
+        id: 2,
+        isOpen: false,
+        openProgress: 0,
+        feedbackType: 'none',
+        feedbackTimer: 0,
+        feedbackText: '',
+      },
+    ],
   };
 
   /* -------------------------------------------------------------------------- */
@@ -185,6 +203,14 @@
       }
     } else if (event.code === 'KeyR' && app.state !== GAME_STATES.TITLE) {
       setState(GAME_STATES.TITLE);
+    } else if (app.state === GAME_STATES.PLAYING) {
+      if (event.code === 'Digit1' || event.code === 'Numpad1') {
+        toggleGate(0);
+      } else if (event.code === 'Digit2' || event.code === 'Numpad2') {
+        toggleGate(1);
+      } else if (event.code === 'KeyG') {
+        toggleGate(app.siphon.activeOutlet);
+      }
     }
   }
 
@@ -201,13 +227,12 @@
 
       app.siphon.vessels.forEach((vessel, index) => {
         const halfW = vessel.width * 0.5 + 10;
-        if (
-          lx >= vessel.x - halfW &&
-          lx <= vessel.x + halfW &&
-          ly >= vessel.y - 14 &&
-          ly <= vessel.y + vessel.height + 24
-        ) {
-          app.siphon.activeOutlet = index;
+        if (lx >= vessel.x - halfW && lx <= vessel.x + halfW) {
+          if (ly >= vessel.y + vessel.height + 20 && ly <= vessel.y + vessel.height + 46) {
+            toggleGate(index);
+          } else if (ly >= vessel.y - 14 && ly <= vessel.y + vessel.height + 19) {
+            app.siphon.activeOutlet = index;
+          }
         }
       });
     }
@@ -249,6 +274,52 @@
 
     updateClepsydra(dt);
     updateSiphon(dt);
+    updateGates(dt);
+  }
+
+  function toggleGate(index) {
+    const gate = app.gates[index];
+    const vessel = app.siphon.vessels[index];
+    if (!gate || !vessel) return;
+
+    if (gate.isOpen) {
+      gate.isOpen = false;
+      gate.feedbackType = 'none';
+      gate.feedbackTimer = 0;
+      return;
+    }
+
+    if (vessel.matched) {
+      gate.isOpen = true;
+      gate.feedbackType = 'success';
+      gate.feedbackTimer = 1.6;
+      gate.feedbackText = 'GATE OPEN!';
+    } else {
+      gate.isOpen = false;
+      gate.feedbackType = 'error';
+      gate.feedbackTimer = 1.4;
+      gate.feedbackText = 'NOT AT TARGET!';
+    }
+  }
+
+  function updateGates(dt) {
+    let allOpen = true;
+    for (const gate of app.gates) {
+      const target = gate.isOpen ? 1 : 0;
+      gate.openProgress += (target - gate.openProgress) * Math.min(1, dt * 8);
+
+      if (gate.feedbackTimer > 0) {
+        gate.feedbackTimer = Math.max(0, gate.feedbackTimer - dt);
+        if (gate.feedbackTimer === 0) {
+          gate.feedbackType = 'none';
+        }
+      }
+
+      if (!gate.isOpen) {
+        allOpen = false;
+      }
+    }
+    app.clepsydra.gateOpen = allOpen;
   }
 
   function setDripRate(rate) {
@@ -366,6 +437,7 @@
     renderTramwaySpan(ctx);
     renderClepsydraMechanism(ctx);
     renderSiphonSystem(ctx);
+    renderGates(ctx);
     renderStateOverlay(ctx);
 
     ctx.restore();
@@ -1133,6 +1205,73 @@
     ctx.fillText(`${id}: ${currentPct}% / ${targetPct}%`, x, y + height + 15);
 
     ctx.restore();
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Interactive Gate Controls                                                 */
+  /* -------------------------------------------------------------------------- */
+
+  function renderGates(ctx) {
+    app.siphon.vessels.forEach((vessel, index) => {
+      const gate = app.gates[index];
+      if (!gate) return;
+
+      const gx = vessel.x;
+      const gy = vessel.y - 12;
+      const barW = vessel.width + 12;
+
+      ctx.save();
+
+      // Mechanical sliding gate bar above the vessel
+      const slideOffset = gate.openProgress * (barW * 0.52);
+      ctx.fillStyle = gate.isOpen ? '#5eead4' : THEME.stationSteel;
+      ctx.fillRect(gx - barW * 0.5 - slideOffset, gy, barW * 0.48, 5);
+      ctx.fillRect(gx + barW * 0.02 + slideOffset, gy, barW * 0.48, 5);
+
+      // Clickable Gate Control Button below numeric readout
+      const btnW = 76;
+      const btnH = 20;
+      const btnX = gx - btnW * 0.5;
+      const btnY = vessel.y + vessel.height + 22;
+
+      const isError = gate.feedbackType === 'error';
+      const shakeX = isError ? Math.sin(app.time * 45) * 3 : 0;
+
+      ctx.fillStyle = gate.isOpen
+        ? 'rgba(94, 234, 212, 0.22)'
+        : isError
+        ? 'rgba(239, 68, 68, 0.28)'
+        : THEME.panelBg;
+      ctx.strokeStyle = gate.isOpen
+        ? '#5eead4'
+        : isError
+        ? '#f87171'
+        : vessel.matched
+        ? THEME.accentGold
+        : THEME.panelBorder;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(btnX + shakeX, btnY, btnW, btnH, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = gate.isOpen ? '#5eead4' : isError ? '#fca5a5' : THEME.textPrimary;
+      ctx.font = '600 9px "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center';
+      const label = gate.isOpen ? `GATE ${gate.id}: OPEN` : `GATE ${gate.id} [${gate.id}]`;
+      ctx.fillText(label, gx + shakeX, btnY + 13);
+
+      // Floating timing feedback
+      if (gate.feedbackTimer > 0 && gate.feedbackText) {
+        ctx.globalAlpha = Math.min(1, gate.feedbackTimer);
+        ctx.fillStyle = gate.feedbackType === 'success' ? '#5eead4' : '#f87171';
+        ctx.font = '700 10px "Segoe UI", Roboto, sans-serif';
+        ctx.fillText(gate.feedbackText, gx, vessel.y - 42);
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.restore();
+    });
   }
 
   function renderStateOverlay(ctx) {
